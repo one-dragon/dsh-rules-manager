@@ -124,6 +124,13 @@ check('面板截图是真实 PNG 且大小合理', ['docs/panel.png', 'docs/pane
 check('README 提到 safeSlice 上游错误', en.includes('CodeBuddy') && en.includes('safeSlice'))
 check('中文 README 与英文结构对齐', (zh.match(/^## /gm) || []).length === (en.match(/^## /gm) || []).length,
   `en=${(en.match(/^## /gm) || []).length} zh=${(zh.match(/^## /gm) || []).length}`)
+
+// npm 上不带 scope 的 `dsh-rules-manager` 是另一位作者的另一款插件，所以 `npm install dsh-rules-manager`
+// 装到的是它而不是本包。两份 README 都要有一段把两者分开讲，否则读者分不出自己装的是哪一款。
+check('README 区分同名裸包（中英各一处）', en.includes('## Which package is this?') && zh.includes('## 这是哪一个包？'))
+check('README 点名裸包仓库与两个包名', en.includes('jilian-dsh/dsh-rules-manager') && zh.includes('jilian-dsh/dsh-rules-manager')
+  && en.includes('@one-dragon/dsh-rules-manager') && zh.includes('@one-dragon/dsh-rules-manager'))
+check('README 警告裸名安装会装到另一款', en.includes('npm install dsh-rules-manager') && zh.includes('npm install dsh-rules-manager'))
 // The two testing documents are claims about this repository, so the numbers in
 // them are checked here rather than trusted: the layer count, the regression-list
 // section, and the spec-file count the unit row quotes.
@@ -990,6 +997,11 @@ console.log('\n════ 11. 发布就绪（npm + GitHub）════')
   check('repository 已设置', typeof pj.repository?.url === 'string', pj.repository?.url)
   check('homepage 已设置', typeof pj.homepage === 'string')
   check('semver 初始版本', /^\d+\.\d+\.\d+$/.test(pj.version), pj.version)
+  // 发布说明与 package.json 必须指同一个版本：0.1.0 的条目一度挂在 [Unreleased] 下，
+  // 而 npm 上的 tarball 永远带一个具体版本号，读者会对不上号。
+  const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')
+  check('CHANGELOG 有当前版本的条目', changelog.includes(`## [${pj.version}]`), pj.version)
+  check('CHANGELOG 无遗留的 [Unreleased]', !changelog.includes('[Unreleased]'))
   // A git install needs the built artifacts, so lib/ must NOT be ignored.
   const ig = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8')
   check('lib/ 未被 gitignore（git 安装需要产物）', !/^lib\/?$/m.test(ig))

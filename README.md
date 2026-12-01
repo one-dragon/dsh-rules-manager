@@ -29,6 +29,18 @@ Rule files from other coding agents already sit on your machine. DSH does not re
 
 The middle state is the point. In a measured real project, keeping every rule resident cost **9,934 tokens**; the same rule set under this scheme costs **943** — a **91% reduction** with no rule deleted.
 
+## Which package is this?
+
+The bare name `dsh-rules-manager` on npm belongs to an unrelated plugin by another author ([jilian-dsh/dsh-rules-manager](https://github.com/jilian-dsh/dsh-rules-manager), 20 versions since August 2026). This project publishes as **`@one-dragon/dsh-rules-manager`**; `npm install dsh-rules-manager` gets you that one instead.
+
+| | This package | The bare-name package |
+|---|---|---|
+| Where rules live | in the 22 vendor directories they already sit in | in `$DSH_HOME/AGENTS.md` |
+| Writing rule files | never — `state.json` is the only file written | the plugin writes them and keeps backups |
+| Editing | no editor and no slash command: the panel classifies, switches and prices what exists | `/rules` slash commands, custom commands, skill management, execution levels |
+
+Both are DSH plugins about rules. The difference is whether the plugin rewrites your rule files for you or leaves them where they are.
+
 ## Supported sources
 
 Read-only, always. Nothing in a third-party directory is ever written.
