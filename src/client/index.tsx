@@ -475,51 +475,67 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
   return (
     <div className="dshrm-panel">
       <header className="dshrm-head">
-        <h1 className="dshrm-title">{t('title')}</h1>
-        <p className="dshrm-sub">{t('subtitle')}</p>
-        <div className="dshrm-actions">
-          {onSetEntryLocation !== undefined
-            ? (
-              /* A named segmented control, not a third tablist: this picks a
-                 setting, and two real tablists already sit further down the
-                 same column. The name is on screen because three short words
-                 alone say nothing about what they decide, and each segment
-                 carries a glyph for where the entry will live. */
-              <div className="dshrm-entry" role="group" aria-label={t('entryLocation')}>
-                <span className="dshrm-entry-l" aria-hidden="true">{t('entryLocation')}</span>
-                <div className="dshrm-entry-seg">
-                  {ENTRY_LOCATIONS.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={entryLocation === value ? 'dshrm-entry-btn on' : 'dshrm-entry-btn'}
-                      aria-pressed={entryLocation === value}
-                      disabled={entryPending}
-                      onClick={() => onSetEntryLocation(value)}
-                    >
-                      <EntryGlyph location={value} />
-                      {t(ENTRY_LABEL[value])}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )
-            : null}
-          {/* A refresh that looks like nothing happened is worse than no button.
-              The host answers a repeated read from its 30s cache, so the stamp
-              below does not move on its own: this one forces a rescan and says
-              so while it does. */}
-          <button type="button" className="dshrm-btn" disabled={refreshing} onClick={onRefresh ?? onRetry}>
-            {refreshing ? t('refreshing') : t('refresh')}
-          </button>
-          {scannedAt > 0
-            ? (
-              <span className="dshrm-cost-l" title={new Date(scannedAt).toLocaleString()}>
-                {format(t('scannedAt'), { time: new Date(scannedAt).toLocaleTimeString() })}
-              </span>
-            )
-            : null}
+        {/* The scan's own facts sit on the title line: when it last ran, and the
+            button that forces another one. The refresh used to be the neighbour
+            of the entry-location control below, drawn with the same outlined
+            capsule as its three segments, so it read as a fourth segment of a
+            setting that has exactly three values. A panel-level action belongs
+            on the title line instead, next to what the scan knows about itself;
+            spread across that one row it also stops the scan stamp from being
+            pushed onto a third line at 360px. */}
+        <div className="dshrm-head-top">
+          <h1 className="dshrm-title">{t('title')}</h1>
+          <div className="dshrm-head-tools">
+            {scannedAt > 0
+              ? (
+                <span className="dshrm-cost-l" title={new Date(scannedAt).toLocaleString()}>
+                  {format(t('scannedAt'), { time: new Date(scannedAt).toLocaleTimeString() })}
+                </span>
+              )
+              : null}
+            {/* A refresh that looks like nothing happened is worse than no
+                button. The host answers a repeated read from its 30s cache, so
+                the stamp beside this never moves on its own: this one forces a
+                rescan and says so while it does. Drawn as a flat plate - no
+                outline, a layer-2 wash, the caption colour - because an action
+                that applies to the whole panel must not read as a fourth segment
+                of the three-value setting lower down. .dshrm-refresh is that
+                rule; it keeps .dshrm-btn so the modal's Close button stays the
+                capsule rule's only outlined relative. */}
+            <button type="button" className="dshrm-btn dshrm-refresh" disabled={refreshing} onClick={onRefresh ?? onRetry}>
+              <span className="dshrm-refresh-ico" aria-hidden="true">⟳</span>
+              {refreshing ? t('refreshing') : t('refresh')}
+            </button>
+          </div>
         </div>
+        <p className="dshrm-sub">{t('subtitle')}</p>
+        {onSetEntryLocation !== undefined
+          ? (
+            /* A named segmented control, not a third tablist: this picks a
+               setting, and two real tablists already sit further down the same
+               column. The name is on screen because three short words alone say
+               nothing about what they decide, and each segment carries a glyph
+               for where the entry will live. */
+            <div className="dshrm-entry" role="group" aria-label={t('entryLocation')}>
+              <span className="dshrm-entry-l" aria-hidden="true">{t('entryLocation')}</span>
+              <div className="dshrm-entry-seg">
+                {ENTRY_LOCATIONS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={entryLocation === value ? 'dshrm-entry-btn on' : 'dshrm-entry-btn'}
+                    aria-pressed={entryLocation === value}
+                    disabled={entryPending}
+                    onClick={() => onSetEntryLocation(value)}
+                  >
+                    <EntryGlyph location={value} />
+                    {t(ENTRY_LABEL[value])}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
+          : null}
       </header>
 
       <div className="dshrm-stats">

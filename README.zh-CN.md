@@ -10,7 +10,10 @@
 
 ---
 
-![DSH 设置页里的规则面板：三个入口位置开关、左侧来源列表，右侧每条规则的层级、状态与 token 花费](docs/panel.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
+  <img alt="DSH 设置页里的规则面板：三个入口位置开关、左侧来源列表，右侧每条规则的层级、状态与 token 花费" src="docs/panel.png">
+</picture>
 
 ## 它做什么
 
@@ -151,7 +154,7 @@ dsh plugin --profile desktop add link:$PWD/dsh-rules-manager
 
 ## 配置
 
-打开 **插件 → Rules Manager**。设置存在 `~/.dsh/rules-manager/state.json`；**不配置也能跑**。
+打开 **插件 → 规则**。设置存在 `~/.dsh/rules-manager/state.json`；**不配置也能跑**。
 
 | 设置项 | 默认值 | 取值范围 | 含义 |
 |---|---|---|---|
@@ -206,8 +209,8 @@ Use read rule tool to fetch the rule content if needed. In this section, key is 
 
 置顶那张图就是这块面板本身，不是示意图：`npm run panel:shot` 把构建好的客户端 bundle
 （`lib/client.js`）伺服给无头 Edge/Chrome，用夹具规则渲染后截图。版式、文案与主题 token 都是
-随包发布的那一套，只有规则数据是造的，且这个脚本不写任何文件。图为中文界面，深色主题版本
-另存为 `docs/panel-dark.png`。
+随包发布的那一套，只有规则数据是造的，且这个脚本不写任何文件。图为中文界面；系统主题是深色时，
+本页顶部换用同一张图的深色版本。
 
 面板围绕用户真正会问的两个问题组织：**这条来自哪个目录？** 和 **它花了我多少 token？**
 

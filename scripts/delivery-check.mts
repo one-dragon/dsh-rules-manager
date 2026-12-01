@@ -104,7 +104,15 @@ check('README 指向测试深度文档', en.includes('docs/plugin-testing.md') &
 check('README 记录 test:e2e 入口', en.includes('npm run test:e2e') && zh.includes('npm run test:e2e'))
 check('README 说明 Windows npm 坑', en.includes('exit 126') || en.includes('npm-cli.js'))
 check('README 展示面板截图（与 locale 详情页同图）', en.includes('docs/panel.png') && zh.includes('docs/panel.png'))
-// 真截图不是示意图：它得存在、够大（880x1773 的界面在 160 KB 上下），而且得是 PNG——
+// 两张图都嵌在 README 顶部、按 prefers-color-scheme 二选一：写法取自 GitHub 2022-08-15 的
+// changelog（<picture> + media），旧的 #gh-dark-mode-only 片段在现行 Markdown 文档里已消失。
+check('两个 README 都按 prefers-color-scheme 选图', en.includes('prefers-color-scheme') && zh.includes('prefers-color-scheme')
+  && en.includes('docs/panel-dark.png') && zh.includes('docs/panel-dark.png'))
+// 设置分区的名字来自插件自己的 locale（locale/en.json meta.title = Rules、locale/zh.json =
+// 规则），而 Rules Manager 只是包名：第一版 README 把包名写成了导航路径。
+check('README 用宿主真实的分区名导航', en.includes('**Plugins → Rules**') && zh.includes('**插件 → 规则**'))
+check('README 不再拿包名当导航路径', !en.includes('Plugins → Rules Manager') && !zh.includes('插件 → Rules Manager'))
+// 真截图不是示意图：它得存在、够大（880 宽、约 1800 css px 高的界面在 260 KB 上下），而且得是 PNG——
 // 手画的 SVG 能通过存在性检查，通不过魔数。
 check('面板截图是真实 PNG 且大小合理', ['docs/panel.png', 'docs/panel-dark.png'].every((f) => {
   const p = path.join(ROOT, f)
@@ -129,6 +137,10 @@ function deepDocLines(rel: string): string[] {
 }
 const specCount = fs.readdirSync(path.join(ROOT, 'tests')).filter((f) => f.endsWith('.spec.ts') || f.endsWith('.spec.tsx')).length
 check(`测试地图的单元层写当前 spec 文件数（${specCount}）`, mapDoc.includes(`${specCount} 个 \`*.spec.ts\``))
+// The unit row in the deep document quotes both numbers; the file count is the
+// one that moves when a new spec lands, so it is checked. The case count beside
+// it has no source the check can read without running vitest again.
+check(`测试深度文档的单元层也写当前 spec 文件数（${specCount}）`, deepDoc.includes(`${specCount} 个 spec 文件`))
 // The official policy puts every keyless layer in CI; a repository that ships such
 // layers without a workflow is describing a gate nobody runs.
 const ciText = fs.existsSync(path.join(ROOT, '.github/workflows/ci.yml')) ? fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8') : ''

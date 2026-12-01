@@ -10,7 +10,10 @@ English | [中文](README.zh-CN.md)
 
 ---
 
-![The rules panel in the DSH settings section: the three entry locations, the source list on the left, and each rule's tier, state and token cost on the right](docs/panel.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
+  <img alt="The rules panel in the DSH settings section: the three entry locations, the source list on the left, and each rule's tier, state and token cost on the right" src="docs/panel.png">
+</picture>
 
 ## What it does
 
@@ -155,7 +158,7 @@ To build from source instead — after changing anything under `src/` — run `n
 
 ## Configuration
 
-Open **Plugins → Rules Manager**. Settings live in `~/.dsh/rules-manager/state.json`; the plugin runs with no configuration at all.
+Open **Plugins → Rules**. Settings live in `~/.dsh/rules-manager/state.json`; the plugin runs with no configuration at all.
 
 | Setting | Default | Accepted | Meaning |
 |---|---|---|---|
@@ -212,8 +215,8 @@ and its token cost, plus a search box and a resident-token summary.
 The picture at the top is that panel, not a drawing of it: `npm run panel:shot` serves the built
 browser bundle (`lib/client.js`) to headless Edge or Chrome, renders it with fixture rules, and
 captures the result. The layout, the copy and the theme tokens are the shipped ones — only the rule
-data is fabricated, and the shot writes nothing. It is captured in Chinese, with a dark-theme variant
-at `docs/panel-dark.png`.
+data is fabricated, and the shot writes nothing. It is captured in Chinese; a reader whose system asks
+for dark gets the dark-theme capture instead.
 
 The panel is organised around the two questions users actually ask: *which directory is this from?* and *what is it costing me?*
 

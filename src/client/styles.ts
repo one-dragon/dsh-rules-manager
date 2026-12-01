@@ -25,13 +25,38 @@ export const PANEL_CSS = `
 .dshrm-panel{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:14px;height:100%;padding:20px clamp(16px,4vw,36px) 36px;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary,inherit);overflow-x:hidden;overflow-y:auto}
 /* flex:none so a short parent cannot squash the header, tabs or cards. */
 .dshrm-panel>*{box-sizing:border-box;flex:none;width:100%;max-width:960px;min-width:0}
-.dshrm-head{display:flex;flex-direction:column;gap:2px}
+/* Three stacked rows: the title line (which also carries what the scan knows
+   about itself), the description, then the entry-location control. The title row
+   spreads instead of wrapping, so the scan facts never fall to a line of their
+   own: at 360px they did exactly that while the refresh sat with the entry
+   control. */
+.dshrm-head{display:flex;flex-direction:column;gap:4px}
+.dshrm-head-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+/* 8px, not the 2px this row started with: the stamp says what the scan knows and
+   the button forces a new one - edge to edge they read as a single control. */
+.dshrm-head-tools{display:flex;align-items:center;gap:8px;flex:none}
 .dshrm-title{margin:0;font-size:19px;font-weight:600;line-height:1.3;color:var(--dsw-alias-label-primary,inherit)}
 .dshrm-sub{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary,#8b8b8b)}
-.dshrm-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .dshrm-btn{flex:none;padding:5px 12px;font-size:12px;cursor:pointer;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:transparent;color:var(--dsw-alias-label-primary,inherit)}
 .dshrm-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
+/* Stated rather than left to whatever focus outline the host's default gives:
+   .dshrm-btn covers the refresh plate and the modal's Close, and every other
+   control here names its ring with these same two tokens. */
+.dshrm-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,rgba(77,107,254,.6));outline-offset:2px}
 .dshrm-btn:disabled{opacity:.6;cursor:progress}
+/* The panel has exactly one action and it acts on the panel rather than picking a
+   value like the entry-location control below, so it stands on the title line as
+   a flat plate instead of the outlined capsule its three segments wear: a plate
+   with no outline cannot be counted as a fourth segment of a setting that has
+   three values. The plate is always there, washed with the layer-2 surface - with
+   nothing until hover it read as a label rather than something to press. The
+   turning-arrow glyph is its own 13px box, because as bare inline text it sat on
+   the caption's baseline and looked low against the word. It keeps .dshrm-btn
+   for the font size, the pointer cursor and the disabled opacity, so the modal's
+   Close button is the only element still drawn as that outlined capsule. */
+.dshrm-refresh{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:0;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08));color:var(--dsw-alias-label-secondary,#b9b9b9);line-height:18px}
+.dshrm-refresh:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.14));color:var(--dsw-alias-label-primary,inherit)}
+.dshrm-refresh-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:13px;height:13px;font-size:13px;line-height:1}
 /* ---- entry location ---- */
 /* A segmented control with its name on screen. Three short words in a tray read
    as loose chips and nothing said what they decided (the aria-label is for
@@ -41,7 +66,10 @@ export const PANEL_CSS = `
    weight + one hairline edge rather than colour alone: in DSH the brand colour
    is the foreground colour, so a branded selected word carries no weight. Still
    not a tablist - this picks a setting, and two real tablists sit further down. */
-.dshrm-entry{display:flex;flex-direction:column;gap:3px}
+/* align-items:flex-start keeps the tray at the width of its three segments: as a
+   stretched flex item it spanned the whole column. The margin lifts this setting
+   off the description above, which it used to touch. */
+.dshrm-entry{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:6px}
 .dshrm-entry-l{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary,#8b8b8b)}
 .dshrm-entry-seg{display:inline-flex;align-items:stretch;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08))}
 .dshrm-entry-btn{display:inline-flex;align-items:center;gap:5px;flex:none;padding:5px 10px;font-size:12px;line-height:18px;font-family:inherit;cursor:pointer;background:transparent;border:0;border-radius:var(--dsw-radius-xs,4px);color:var(--dsw-alias-label-secondary,#b9b9b9);white-space:nowrap;transition:background .15s ease,color .15s ease}

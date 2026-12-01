@@ -704,6 +704,51 @@ describe('the entry location control', () => {
   })
 })
 
+describe('the header rows', () => {
+  const header = (over: Partial<Parameters<typeof RulesPanel>[0]>): string =>
+    renderToStaticMarkup(
+      <RulesPanel
+        ctx={undefined as never}
+        t={t}
+        rules={[]}
+        sources={[]}
+        workspace={{ path: '/p', source: 'last-scan' }}
+        state="ready"
+        onRetry={NOOP}
+        onToggleRule={NOOP}
+        onToggleSource={NOOP}
+        pending={[]}
+        error={null}
+        {...over}
+      />,
+    )
+
+  it('keeps the refresh on the title line and off the entry-location row', () => {
+    // The refresh acts on the whole panel rather than picking a value like the
+    // entry setting: drawn beside those three segments with the same outlined
+    // capsule it read as a fourth value. The assertions are structural on
+    // purpose: a class list only says the CSS rule exists, and the click
+    // behaviour stays green wherever the button sits.
+    const html = header({ onRefresh: NOOP, entryLocation: 'both', onSetEntryLocation: NOOP, scannedAt: 1_700_000_000_000 })
+    // The two positions are asserted before the fragment is cut: slice() with
+    // them the other way round yields an empty string, so the row's contents
+    // would be checked only if the assertions below still had anything to read.
+    const tools = html.indexOf('dshrm-head-tools')
+    const sub = html.indexOf('dshrm-sub')
+    expect(tools).toBeGreaterThan(-1)
+    expect(sub).toBeGreaterThan(tools)
+    const row = html.slice(tools, sub)
+    expect(row).toContain('dshrm-refresh')
+    expect(row).toContain(t('refresh'))
+    // The scan stamp shares that row, above the description and the control.
+    expect(row).toContain('dshrm-cost-l')
+    // The three segments, on the other hand, all sit below the description.
+    const entry = html.indexOf('dshrm-entry')
+    expect(entry).toBeGreaterThan(sub)
+    expect(html.indexOf('dshrm-entry-btn')).toBeGreaterThan(entry)
+  })
+})
+
 describe('optimistic update', () => {
   const WS = { path: '/p', source: 'last-scan' as const }
   const base = { rules: [rule({ path: '/p/a.mdc' })], sources: [source()], scannedAt: 1, workspace: WS, entryLocation: 'both' as const }

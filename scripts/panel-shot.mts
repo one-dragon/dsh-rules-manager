@@ -12,7 +12,7 @@
  * 用法：node --experimental-strip-types scripts/panel-shot.mts
  * 产物：docs/panel.png（浅色）、docs/panel-dark.png（深色）。
  * 环境变量：DSH_BROWSER 指定浏览器可执行文件；DSH_SHOT_WIDTH 逻辑宽度（默认 880）；
- *           DSH_SHOT_SCALE 像素密度（默认 1.5：正文清晰，单张约 160 KB；2 会让每张涨到约 500 KB）。
+ *           DSH_SHOT_SCALE 像素密度（默认 1.5：正文清晰，单张约 260 KB；2 会让每张涨到约 500 KB）。
  * 找不到浏览器时打印 SKIPPED 并以 0 退出：没有浏览器的机器不该让这条流程变红。
  */
 import { spawn } from 'node:child_process'

@@ -29,8 +29,8 @@ describe('PANEL_CSS', () => {
     // Every class the redesigned panel emits; the list is the assertion, so a
     // new element without a rule fails here.
     const emitted = [
-      'dshrm-panel', 'dshrm-head', 'dshrm-title', 'dshrm-sub',
-      'dshrm-brand', 'dshrm-actions',
+      'dshrm-panel', 'dshrm-head', 'dshrm-head-top', 'dshrm-head-tools', 'dshrm-title', 'dshrm-sub',
+      'dshrm-brand',
       'dshrm-stats', 'dshrm-stat', 'dshrm-stat-n', 'dshrm-stat-l',
       'dshrm-cost', 'dshrm-cost-n', 'dshrm-cost-l', 'dshrm-cost-note', 'dshrm-cost-fixed',
       'dshrm-tabs', 'dshrm-tabs-seg', 'dshrm-tab', 'dshrm-tabgroup', 'dshrm-stat-btn',
@@ -47,11 +47,32 @@ describe('PANEL_CSS', () => {
       'dshrm-type', 'dshrm-type.is-attached', 'dshrm-tokens', 'dshrm-desc', 'dshrm-row-note',
       'dshrm-switch', 'dshrm-track',
       'dshrm-note', 'dshrm-error', 'dshrm-empty', 'dshrm-full', 'dshrm-retry', 'dshrm-btn',
+      'dshrm-refresh', 'dshrm-refresh-ico',
       'dshrm-entry', 'dshrm-entry-l', 'dshrm-entry-seg', 'dshrm-entry-btn', 'dshrm-entry-ico',
     ]
     for (const cls of emitted) {
       expect(PANEL_CSS).toContain(`.${cls}`)
     }
+  })
+
+  it('draws the refresh as a flat plate, not the outlined button capsule', () => {
+    // The outline is what made the refresh read as a fourth segment of the
+    // entry-location control: .dshrm-btn carries a 0.5px border and
+    // .dshrm-refresh has to take it away. Asserting the declaration, not just
+    // the class name, is what keeps the de-emphasis from being edited away.
+    const rule = PANEL_CSS.slice(PANEL_CSS.indexOf('.dshrm-refresh{'), PANEL_CSS.indexOf('.dshrm-refresh:hover'))
+    expect(rule).toContain('border:0')
+  })
+
+  it('states the focus ring for the outlined buttons instead of leaving it to the host', () => {
+    // The refresh and the modal's Close are the only .dshrm-btn pressables here;
+    // every other control names its ring with these same two tokens, and a host
+    // reset is free to take the default outline away.
+    const at = PANEL_CSS.indexOf('.dshrm-btn:focus-visible{')
+    expect(at).toBeGreaterThan(-1)
+    const rule = PANEL_CSS.slice(at, PANEL_CSS.indexOf('}', at))
+    expect(rule).toContain('outline:')
+    expect(rule).toContain('--dsw-focus-ring-color')
   })
 
   it('styles all three state modifiers', () => {
