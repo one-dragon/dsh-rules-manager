@@ -19,6 +19,7 @@
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 | 本地 tracker | 0 条 open ticket | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；spec 里过时的状态行同时删除 |
+| 对外稿件 | 调研完成，稿未写 | 平台与写作两份调研在仓库外（`D:/tmp-dshrm/promo/platforms.md`、`writing.md`），规则落成项目级 skill `.dsh/skills/zh-outreach-writing/SKILL.md` |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
 
 ## 待办与「什么时候做」
@@ -30,6 +31,7 @@
 | 3 | Herdeny 投稿 | 不能 | npm 周下载量出现非零数（`api.npmjs.org/downloads/point/last-week/@one-dragon/dsh-rules-manager` 现在返回 not found），或出现第三方采用案例、被引用记录 | 满足其 contributing 里的一条独立热度证据后再提 |
 | 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
+| 6 | 中文首发稿（DSH 官方社区插件专区） | 可以 | 写完先给人过目再发；官方模板要求项目地址、截图与集成方式 | Discussions 插件专区里出现该主题 |
 
 下一次核对：2026-12-09。
 
@@ -49,6 +51,7 @@
 - **走 npm 分发，不从 GitHub 安装**：官方 publish 文档（https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/master/docs/user/develop/basic/publish.md）写明从 GitHub 安装只拉源码、不跑 build，TypeScript 包会缺 `lib` 而加载失败；npm 路线用已提交的 `lib`，用户不需要给 pnpm `allowBuilds` 授权（那等于允许本机安装期执行代码）。
 - **`assets/icon.png` 不进 `package.json` 的 `files`**：列表从 raw.githubusercontent 取图，npm 包不需要商店图标，tarball 因此不变。
 - **发布用 bypass-2FA granular token**：账号只登记了安全密钥，而这台机器连不上 Google 密码管理工具，桌面 WebAuthn 一律失败；恢复码会触发 72 小时安全冻结且不可提前解除（https://docs.npmjs.com/recovering-your-2fa-enabled-account），所以恢复码不当口令用。
+- **对外稿件走项目级 skill**：`.dsh/skills/zh-outreach-writing/SKILL.md` 管中文投稿的去 AI 味、平台适配与证据门禁，里面记着 DSH 官方社区的发帖格式（Discussion #2004 原文）。只在写稿时加载，不进 npm 包。
 - **不写任何规则文件**：插件的只读承诺。与同名的 `jilian-dsh/dsh-rules-manager` 的区别写在两份 README 的「这是哪一个包？」。
 
 ## 迷雾
