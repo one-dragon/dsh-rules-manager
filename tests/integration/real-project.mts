@@ -9,7 +9,8 @@
 import { scanAll, findProjectRoot } from '../../src/scan.ts'
 import { renderRulesBlock } from '../../src/render.ts'
 import { resolveRequested, formatResolved, type RequestableIndex } from '../../src/tool-read-rules.ts'
-import { readState, isSourceEnabled, isRuleDisabled, defaultState } from '../../src/state.ts'
+import { readState, isSourceEnabled, defaultState } from '../../src/state.ts'
+import { applyOverride } from '../../src/rule-state.ts'
 
 const PROJECT = process.env['DSH_RULES_PROJECT'] ?? ''
 if (PROJECT === '') {
@@ -32,7 +33,7 @@ check('找到项目根（含 .git）', norm(root) === PROJECT, `实际 ${root}`)
 const state = defaultState()
 const scan = await scanAll(root)
 const rules = scan.rules.filter((r) =>
-  isSourceEnabled(state, r.sourceKey) && !isRuleDisabled(state, r.sourceKey, r.path))
+  isSourceEnabled(state, r.sourceKey) && applyOverride(r, state) !== null)
 
 console.log(`\n  扫描到 ${scan.rules.length} 条规则`)
 const byType = { always: 0, requested: 0, manual: 0 }

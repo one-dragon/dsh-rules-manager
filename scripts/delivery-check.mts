@@ -573,7 +573,13 @@ console.log('\n════ 6d. 面板数据层契约（task-11 的回归）═�
   // A rule switched off must stay listed, so the panel can re-enable it — while
   // the prompt block keeps only rules that are in effect.
   check('[文本检查] 停用规则仍发布（allRules 而非过滤后）', /entry\.allRules\.map/.test(host))
-  check('[文本检查] 注入仍只含生效规则', /result\.rules\.filter/.test(host))
+  // The catalog is assembled rule by rule now, because the override layer has to
+  // resolve each one before the source switch is asked: the old one-line filter is
+  // gone, and the guard follows the shape that replaced it.
+  check('[文本检查] 注入仍只含生效规则',
+    /for \(const rule of result\.rules\) \{/.test(host)
+    && /applyOverride\(rule, state\)/.test(host)
+    && /rules\.push\(applied\)/.test(host))
   check('[文本检查] 路由声明 GET 与 POST', /methods: \['GET', 'POST'\]/.test(host))
   check('[文本检查] 写操作走 state.json', /writeState\(/.test(host))
   // The read-only promise: no external rule file may ever be written.
@@ -616,7 +622,7 @@ console.log('\n════ 6d. 面板数据层契约（task-11 的回归）═�
   // The scan pipeline was assembled twice, once per caller, and the two copies
   // differed only in variable names.
   check('[文本检查] 扫描结果只在一处组装成条目',
-    (host.match(/const rules = result\.rules\.filter/g) ?? []).length === 1
+    (host.match(/const rules: Rule\[\] = \[\]/g) ?? []).length === 1
     && (host.match(/const index: Record<string/g) ?? []).length === 1)
   // A touch list is bound to the directory it was collected under, so a session
   // that moves to another tree must start over rather than keep the old rules

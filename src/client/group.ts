@@ -392,6 +392,9 @@ export function optimistic(payload: RulesPayload, action: RulesAction): RulesPay
       }),
     }
   }
+  // 面板的四态乐观更新由 ticket 02 实现，这里先保持载荷原样返回，免得把新的
+  // setRuleState 动作当成下面的两态 setRule 处理。
+  if (action.action === 'setRuleState') return payload
   return {
     ...payload,
     rules: payload.rules.map((rule) => {

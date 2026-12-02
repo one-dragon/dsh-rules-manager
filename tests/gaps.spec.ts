@@ -12,7 +12,7 @@ import type { RuleRow, RuleSourceRow, RulesAction, RulesPayload } from '../src/p
  */
 
 const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
-  path: 'D:/repo/.codebuddy/rules/a.mdc', name: 'a', type: 'always', description: 'd',
+  path: 'D:/repo/.codebuddy/rules/a.mdc', name: 'a', type: 'always', override: null, effective: 'always', description: 'd',
   descriptionTokens: 1, bodyTokens: 2, bodyLength: 2, enabled: true, active: true, disabledBy: null,
   sourceKey: 'codebuddy', sourceLabel: 'CodeBuddy', scope: 'project',
   family: 'codebuddy', patterns: [], attached: false, diagnostics: [], ...over,
@@ -98,6 +98,19 @@ describe('optimistic — switching a rule back on', () => {
     const next = optimistic(payload([rule({ active: false, enabled: false, disabledBy: null })], [source()]), action)
     expect(next.rules[0]?.active).toBe(false)
     expect(next.rules[0]?.disabledBy).toBe('frontmatter')
+  })
+})
+
+describe('optimistic — the four-state action before ticket 02 implements it', () => {
+  it('returns the payload untouched instead of treating it as a two-state setRule', () => {
+    // 保护的是四态乐观更新落地前的直通行为：新动作不能落进两态 setRule 的
+    // fallthrough，否则一次 setRuleState 会把行在屏幕上翻成别的状态。
+    const before = payload([rule({ active: false, disabledBy: 'state' })], [source()])
+    const after = optimistic(before, {
+      action: 'setRuleState', key: 'codebuddy', path: 'D:/repo/.codebuddy/rules/a.mdc', state: 'off',
+    })
+    expect(after).toEqual(before)
+    expect(after).toBe(before)
   })
 })
 

@@ -5,7 +5,8 @@
  * host bundle is built for Node, and pulling the browser entry in for two
  * symbols would drag React and every component into it.
  */
-import type { Diagnostic } from './types.ts'
+import type { Diagnostic, RuleType } from './types.ts'
+import type { RuleOverride } from './rule-state.ts'
 
 /**
  * Where the host publishes the current catalog, and what the panel fetches.
@@ -135,7 +136,24 @@ export interface RuleDiagnosticRow {
 export interface RuleRow {
   readonly path: string
   readonly name: string
-  readonly type: 'always' | 'requested' | 'manual'
+  /** What the file itself declares, for "the file says X" beside the switch. */
+  readonly type: RuleType
+  /**
+   * The override the user pinned, or null when the file's own state decides.
+   *
+   * The panel needs both halves to offer "restore": `override` is what the user
+   * chose (and what a reset clears), `type` is what the file says, and neither
+   * can be recovered from {@link RuleRow.effective}, which is only their result.
+   */
+  readonly override: RuleOverride | null
+  /**
+   * What is in effect right now, which is what a four-state control displays.
+   *
+   * `off` is a state of its own rather than "no rule": this row still exists for
+   * a rule switched off from the panel, and the UI has to render the choice that
+   * switched it off.
+   */
+  readonly effective: RuleType | 'off'
   readonly description: string
   readonly descriptionTokens: number
   readonly bodyTokens: number
@@ -345,6 +363,10 @@ export interface RuleWorkspaceInfo {
 export type RulesAction =
   | { readonly action: 'setSource'; readonly key: string; readonly enabled: boolean; readonly scope?: 'user' | 'project' }
   | { readonly action: 'setRule'; readonly key: string; readonly path: string; readonly enabled: boolean; readonly scope?: 'user' | 'project' }
+  // The four-state successor to `setRule`: `state` is the override to pin, or
+  // null to clear it and hand the decision back to the file. `setRule` stays for
+  // a client built before this one; the current panel never sends it.
+  | { readonly action: 'setRuleState'; readonly key: string; readonly path: string; readonly state: RuleOverride | null; readonly scope?: 'user' | 'project' }
   // No key and no scope: the location is one setting for the whole panel, not a
   // per-source switch, so it cannot borrow the guards the other two share.
   | { readonly action: 'setEntry'; readonly location: RulesEntryLocation }

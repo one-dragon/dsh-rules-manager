@@ -31,6 +31,8 @@ const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
   path: '/p/codebuddy/a.mdc',
   name: 'a',
   type: 'always',
+  override: null,
+  effective: 'always',
   description: 'd',
   descriptionTokens: 10,
   bodyTokens: 100,

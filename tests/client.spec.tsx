@@ -10,7 +10,7 @@ import { RULES_ROUTE, resolveUrl, type RuleRow } from '../src/panel.ts'
  */
 
 const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
-  path: '/p/a.md', name: 'a', type: 'always', description: 'd',
+  path: '/p/a.md', name: 'a', type: 'always', override: null, effective: 'always', description: 'd',
   descriptionTokens: 1, bodyTokens: 2, bodyLength: 2, enabled: true, active: true, disabledBy: null,
   sourceKey: 'codebuddy', sourceLabel: 'CodeBuddy', scope: 'project',
   family: 'codebuddy', patterns: [], attached: false, diagnostics: [], ...over,

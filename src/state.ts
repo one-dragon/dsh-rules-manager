@@ -11,12 +11,34 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { isRulesEntryLocation, type RulesEntryLocation } from './panel.ts'
 
+/**
+ * One rule's override: the three states the user can pin.
+ *
+ * The panel offers four choices, and "follow the file" is the absence of an
+ * entry rather than a fourth value — so clearing an override deletes the key,
+ * and an old state.json with no overrides reads exactly like one whose user
+ * never pinned anything.
+ */
+export type RuleOverride = 'always' | 'requested' | 'off'
+
+/** Whether a value read off disk is one of the three overrides this build knows. */
+export function isRuleOverride(value: unknown): value is RuleOverride {
+  return value === 'always' || value === 'requested' || value === 'off'
+}
+
 export interface ManagerState {
-  readonly version: 1
+  readonly version: 2
   /** Per-source enable switches, keyed by `RuleSource.key`. */
   readonly sources: Record<string, boolean>
-  /** Individually disabled rules, keyed by source then file path. */
-  readonly disabled: Record<string, string[]>
+  /**
+   * Per-rule overrides, keyed by source then by absolute rule-file path.
+   *
+   * Two levels for the same reason `sources` is keyed that way: the outer key is
+   * `scopedKey(sourceKey, scope)`, so one tier's overrides are its own, and the
+   * inner key is the rule file's absolute path — the only stable id a rule has
+   * (its name comes from the file and is not unique).
+   */
+  readonly overrides: Record<string, Record<string, RuleOverride>>
   /** Where the entry appears: settings only, sidebar only, or both. */
   readonly entryLocation: RulesEntryLocation
   /** Budget overrides; absent means use the built-in default. */
@@ -47,7 +69,7 @@ export function statePath(): string {
 }
 
 export function defaultState(): ManagerState {
-  return { version: 1, sources: {}, disabled: {}, entryLocation: 'both', budgets: {} }
+  return { version: 2, sources: {}, overrides: {}, entryLocation: 'both', budgets: {} }
 }
 
 /**
@@ -61,7 +83,69 @@ export function defaultState(): ManagerState {
  */
 export const STATE_MAX_BYTES = 1_048_576
 
-/** Read state, falling back to defaults on any error rather than throwing. */
+/**
+ * The file as read, before anything in it is trusted.
+ *
+ * `sources` and `budgets` keep their declared types because every consumer only
+ * compares them against `false` or a number, so a wrong type is inert.
+ * `overrides` and `disabled` are `unknown`: they are walked, and their keys and
+ * values become lookup ids, so each entry is checked before it is kept.
+ */
+interface StoredState {
+  readonly sources?: Record<string, boolean>
+  readonly budgets?: Record<string, number>
+  readonly overrides?: unknown
+  readonly disabled?: unknown
+  readonly entryLocation?: unknown
+}
+
+/**
+ * The legacy v1 `disabled` map, with every unusable entry dropped.
+ *
+ * Only the migration below reads this: a file written before the override layer
+ * recorded "off" as a list of paths per source. Non-arrays and non-string paths
+ * are discarded rather than trusted, because each path becomes a lookup key.
+ */
+function readDisabled(raw: unknown): Record<string, readonly string[]> {
+  if (typeof raw !== 'object' || raw === null) return {}
+  const out: Record<string, readonly string[]> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(value)) continue
+    out[key] = value.filter((path): path is string => typeof path === 'string')
+  }
+  return out
+}
+
+/**
+ * The v2 `overrides` map, with every unusable entry dropped.
+ *
+ * A source key is kept even when nothing inside it survives: an empty map under
+ * a scoped key is meaningful — it says "this tier has no overrides of its own"
+ * and stops the read from falling back to the legacy bare key. `overrideFor` in
+ * `rule-state.ts` is what gives that empty map its meaning.
+ */
+function readOverrides(raw: unknown): Record<string, Record<string, RuleOverride>> {
+  if (typeof raw !== 'object' || raw === null) return {}
+  const out: Record<string, Record<string, RuleOverride>> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value !== 'object' || value === null) continue
+    const tier: Record<string, RuleOverride> = {}
+    for (const [path, override] of Object.entries(value as Record<string, unknown>)) {
+      if (isRuleOverride(override)) tier[path] = override
+    }
+    out[key] = tier
+  }
+  return out
+}
+
+/**
+ * Read state, falling back to defaults on any error rather than throwing.
+ *
+ * v1 files are migrated on the way out, never on disk: every path in
+ * `disabled[K]` becomes `overrides[K][path] = 'off'`. An explicit v2 override for
+ * the same path wins over the legacy list, so a file carrying both reads as the
+ * user wrote it, and `writeState` then persists v2 only.
+ */
 export async function readState(): Promise<ManagerState> {
   try {
     const raw = await fs.readFile(statePath(), 'utf8')
@@ -69,11 +153,20 @@ export async function readState(): Promise<ManagerState> {
     if (Buffer.byteLength(raw, 'utf8') > STATE_MAX_BYTES) return defaultState()
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return defaultState()
-    const candidate = parsed as Partial<ManagerState>
+    const candidate = parsed as StoredState
+    const overrides = readOverrides(candidate.overrides)
+    for (const [key, paths] of Object.entries(readDisabled(candidate.disabled))) {
+      const tier = overrides[key] ?? {}
+      for (const path of paths) {
+        // Explicit v2 wins: the legacy list is only the starting point.
+        if (tier[path] === undefined) tier[path] = 'off'
+      }
+      overrides[key] = tier
+    }
     return {
-      version: 1,
+      version: 2,
       sources: candidate.sources ?? {},
-      disabled: candidate.disabled ?? {},
+      overrides,
       // Checked, not defaulted: the file is hand-editable, and a typo used to
       // travel through this read into the panel, where a location no branch
       // matched registered the entry into no slots at all and the panel simply
@@ -110,7 +203,12 @@ async function assertNotSymlink(target: string): Promise<void> {
   }
 }
 
-/** Write state atomically enough for a settings file: temp then rename. */
+/**
+ * Write state atomically enough for a settings file: temp then rename.
+ *
+ * Always the v2 shape. The legacy `disabled` field is never written, so a file
+ * this plugin touches stops carrying it the first time the settings change.
+ */
 export async function writeState(state: ManagerState): Promise<void> {
   const target = statePath()
   await assertNotSymlink(target)
@@ -147,28 +245,4 @@ export function isSourceEnabled(state: ManagerState, key: string, scope?: Scope)
     if (scoped !== undefined) return scoped
   }
   return state.sources[key] !== false
-}
-
-/** Whether an individual rule is disabled, with the same scoped-then-bare priority. */
-export function isRuleDisabled(state: ManagerState, key: string, path: string, scope?: Scope): boolean {
-  if (scope !== undefined) {
-    const scoped = state.disabled[scopedKey(key, scope)]
-    if (scoped !== undefined) return scoped.includes(path)
-  }
-  return (state.disabled[key] ?? []).includes(path)
-}
-
-/**
- * The disabled-path list a write must start from.
- *
- * The effective list, not an empty one: a scoped write replaces the whole list
- * under its key, so starting from nothing would re-enable every other rule the
- * bare entry (or this tier) had switched off.
- */
-export function disabledPaths(state: ManagerState, key: string, scope?: Scope): readonly string[] {
-  if (scope !== undefined) {
-    const scoped = state.disabled[scopedKey(key, scope)]
-    if (scoped !== undefined) return scoped
-  }
-  return state.disabled[key] ?? []
 }

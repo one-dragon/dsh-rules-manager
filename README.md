@@ -187,6 +187,16 @@ Attachment has its own caps: at most 2000 touched paths are remembered per sessi
 
 Every number is a whole number inside its accepted range; a value outside it is refused when the settings are read and the schema message says which bound was crossed, instead of quietly changing behaviour (a measured `perRuleMax: -1` used to truncate every rule at `-1 chars`, and a `maxScanDepth: -3` returned no rules and no explanation). `state.json` itself is read with a 1 MiB ceiling - a larger file is treated as damaged and the defaults are used - and the plugin refuses to write through a symbolic link, so a linked settings file is reported rather than replaced.
 
+Rule state is yours to set, not only the file's to declare. Every row in the panel carries a four-state
+control - **Follow file / Always / On demand / Disabled** - and the choice is an *override*: it is recorded
+in `state.json` under the rule file's absolute path, and nowhere else. Not one byte of the rule file changes.
+The file still says what it says, so an overridden row shows what the file declares (*the file says on demand*)
+and offers a **Reset** back to **Follow file**. Three things decide what a rule actually does, in this order:
+a source switch that is off, then an explicit override, then what the file declares plus file-scoped attachment.
+A source you switched off outranks every override - its rows stay in the catalog but the control is greyed out,
+because no per-rule choice can bring back a source you turned off. The one thing an override can reverse is the
+file's own `enabled: false`: set that rule to **Always** or **On demand** and it takes part in injection again.
+
 ## How on-demand rules work
 
 Every request carries a `<rules>` block that lists, for each on-demand rule, its **absolute path and description** — never its body:
@@ -233,7 +243,14 @@ for dark gets the dark-theme capture instead.
 The panel is organised around the two questions users actually ask: *which directory is this from?* and *what is it costing me?*
 
 - **Scope tabs** — Global / Project, opening on Project.
-- **Status tabs** — All / Always / On demand / Not injected / **Disabled**, each with a count. A rule switched off is never hidden: it moves to the Disabled tab with the reason it is off (`enabled: false` in the file, switched off here, or its whole source is off) and keeps its switch, so it can come back.
+- **Status tabs** — All / Always / On demand / Not injected / **Disabled**, each with a count. A rule switched off is never hidden: it moves to the Disabled tab with the reason it is off (`enabled: false` in the file, switched off here, or its whole source is off) and keeps its control, so it can come back.
+- **Each row's switch is a four-state control** - **Follow file / Always / On demand / Disabled**, showing the
+  state the rule is actually in. *Follow file* keeps whatever the file declares and behaves exactly as before.
+  Pick anything else and the row says what the file declares (*the file says on demand*) and offers a **Reset**
+  back to *Follow file*. An explicit *On demand* also outranks file-scoped attachment, so a rule you deliberately
+  put on demand is not pulled back into the prompt by touching a matching file, and *Disabled* is the same as
+  switching the rule off. A rule whose source is off keeps its row but its control is greyed out: only the source
+  switch can bring it back.
 - **Grouped by source**, each heading showing the **real absolute directory** it was scanned from (for example `D:\repo\.codebuddy\rules`), with a per-source switch.
 - **Sorted by cost**, most expensive resident rule first.
 - **A footnote explains the numbers**: an always-on rule keeps only its body in the prompt — its description is not injected; an on-demand rule keeps only one `path: description` line and loads the body when the model asks; a manual rule is never injected. The figures are budget-aware: a body past the 8000-character per-rule cap is truncated and marked, and when a tier total is exceeded (6000 characters for user rules, 12000 for project rules) whole rules are dropped and the footnote names them. A rule that has attached to a touched file is charged as resident, because its body is in the prompt and no longer only an index line.
@@ -243,7 +260,7 @@ The panel is organised around the two questions users actually ask: *which direc
 
 - **A file-scoped rule turns resident the moment you touch a matching file.** Every `read`, `write`, `edit`, `read_image`, `str_replace_editor` or `apply_patch` call that succeeds is an observation: a rule whose `paths` / `globs` pattern matches one of those files (or one inside a touched directory) stops being an index line and is injected whole from the next request on, for the rest of the session. Attachment is computed from what actually happened, not from a guess about what will happen, and `bash` is not tracked - parsing shell syntax is not a reliable filesystem seam, which is the same choice the host's own instruction plugin makes. Every scope key the 22 conventions document is read (`paths`, `globs`, `glob`, `pattern`, `fileMatchPattern`, `applyTo`), and the header of `src/attach.ts` carries the vendor URL each of them was verified against, so the decision can be traced back.
 
-Every switch writes **only** `state.json`. No third-party rule file is ever modified.
+Every switch and every row's four-state control writes **only** `state.json` (`~/.dsh/rules-manager/state.json`). No third-party rule file is ever modified, not a byte: an override lives beside the rule, never inside it.
 
 The panel resolves its workspace on its own when no agent has run yet, so it is populated immediately after a restart: it prefers the directory of the last scan, then the workspaces DSH has registered, then the `cwd` recorded on a session. Optional services (`workspaceRegistry`, `sessions`) are probed with `ctx.get`, never injected.
 

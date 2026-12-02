@@ -3,7 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  defaultState, disabledPaths, isRuleDisabled, isSourceEnabled, readState, scopedKey,
+  defaultState, isSourceEnabled, readState, scopedKey,
   setStateDir, STATE_MAX_BYTES, statePath, writeState, type ManagerState,
 } from '../src/state.ts'
 
@@ -25,10 +25,10 @@ afterEach(async () => {
 describe('defaultState', () => {
   it('enables both entries and no overrides', () => {
     const s = defaultState()
-    expect(s.version).toBe(1)
+    expect(s.version).toBe(2)
     expect(s.entryLocation).toBe('both')
     expect(s.sources).toEqual({})
-    expect(s.disabled).toEqual({})
+    expect(s.overrides).toEqual({})
     expect(s.budgets).toEqual({})
   })
 })
@@ -73,19 +73,79 @@ describe('readState', () => {
   })
 })
 
+describe('state v2 migration', () => {
+  it('turns every v1 disabled path into an off override and leaves the rest alone', async () => {
+    // A v1 file is the only place the legacy field exists; reading it must not
+    // lose the user's switches, and writing must not put the field back.
+    await writeFile(statePath(), JSON.stringify({
+      version: 1,
+      sources: { codebuddy: false },
+      disabled: { codebuddy: ['/p/a.mdc', '/p/b.mdc'] },
+      entryLocation: 'settings',
+      budgets: { perRuleMax: 100 },
+    }), 'utf8')
+    const state = await readState()
+    expect(state.version).toBe(2)
+    expect(state.overrides['codebuddy']).toEqual({ '/p/a.mdc': 'off', '/p/b.mdc': 'off' })
+    expect(state.sources['codebuddy']).toBe(false)
+    expect(state.entryLocation).toBe('settings')
+    expect(state.budgets['perRuleMax']).toBe(100)
+
+    // Read, then write back: the v2 shape is the only one written.
+    await writeState(state)
+    const raw = JSON.parse(await readFile(statePath(), 'utf8')) as Record<string, unknown>
+    expect(raw['disabled']).toBeUndefined()
+    expect(raw['version']).toBe(2)
+    expect(raw['overrides']).toEqual({ codebuddy: { '/p/a.mdc': 'off', '/p/b.mdc': 'off' } })
+  })
+
+  it('lets an explicit v2 override win over the legacy list for the same path', async () => {
+    // Both fields address one path: the v2 value is the newer decision, and the
+    // legacy 'off' must not overwrite a pin the user made from the four-state
+    // control.
+    await writeFile(statePath(), JSON.stringify({
+      version: 2,
+      sources: {},
+      disabled: { codebuddy: ['/p/a.mdc'] },
+      overrides: { codebuddy: { '/p/a.mdc': 'always' } },
+      entryLocation: 'both',
+      budgets: {},
+    }), 'utf8')
+    expect((await readState()).overrides['codebuddy']).toEqual({ '/p/a.mdc': 'always' })
+  })
+
+  it('drops unusable keys and values instead of trusting them', async () => {
+    // The file is hand-editable, so every shape the reader has to survive gets
+    // its own entry: a tier that is not an object, an override that is not one
+    // of the three states, a legacy list that is not a list, and a path that is
+    // not a string.
+    await writeFile(statePath(), JSON.stringify({
+      version: 2,
+      sources: {},
+      entryLocation: 'both',
+      budgets: {},
+      overrides: { ok: { '/p/a.mdc': 'off', '/p/b.mdc': 'forever' }, bad: 'not-a-tier' },
+      disabled: { ok: [42, '/p/c.mdc'], bad: 'not-a-list' },
+    }), 'utf8')
+    const state = await readState()
+    expect(state.overrides['ok']).toEqual({ '/p/a.mdc': 'off', '/p/c.mdc': 'off' })
+    expect(state.overrides['bad']).toBeUndefined()
+  })
+})
+
 describe('writeState / readState round trip', () => {
   it('persists and reloads every field', async () => {
     const state: ManagerState = {
-      version: 1,
+      version: 2,
       sources: { codebuddy: false, cursor: true },
-      disabled: { codebuddy: ['/p/a.mdc'] },
+      overrides: { codebuddy: { '/p/a.mdc': 'off', '/p/b.mdc': 'always' } },
       entryLocation: 'sidebar',
       budgets: { perRuleMax: 4000 },
     }
     await writeState(state)
     const back = await readState()
     expect(back.sources['codebuddy']).toBe(false)
-    expect(back.disabled['codebuddy']).toEqual(['/p/a.mdc'])
+    expect(back.overrides['codebuddy']).toEqual({ '/p/a.mdc': 'off', '/p/b.mdc': 'always' })
     expect(back.entryLocation).toBe('sidebar')
     expect(back.budgets['perRuleMax']).toBe(4000)
   })
@@ -210,16 +270,6 @@ describe('switch helpers', () => {
     expect(isSourceEnabled(s, 'codebuddy')).toBe(false)
   })
 
-  it('treats an absent rule entry as not disabled', () => {
-    expect(isRuleDisabled(defaultState(), 'codebuddy', '/p/a.mdc')).toBe(false)
-  })
-
-  it('honours an explicitly disabled rule', () => {
-    const s: ManagerState = { ...defaultState(), disabled: { codebuddy: ['/p/a.mdc'] } }
-    expect(isRuleDisabled(s, 'codebuddy', '/p/a.mdc')).toBe(true)
-    expect(isRuleDisabled(s, 'codebuddy', '/p/b.mdc')).toBe(false)
-    expect(isRuleDisabled(s, 'cursor', '/p/a.mdc')).toBe(false)
-  })
 })
 
 describe('scoped switch helpers', () => {
@@ -239,26 +289,6 @@ describe('scoped switch helpers', () => {
     expect(isSourceEnabled(s, 'codebuddy', 'user')).toBe(false)
   })
 
-  it('reads the same priority for a rule', () => {
-    const s: ManagerState = { ...defaultState(), disabled: { codebuddy: ['/p/a.mdc'], 'project:codebuddy': [] } }
-    expect(isRuleDisabled(s, 'codebuddy', '/p/a.mdc', 'project')).toBe(false)
-    expect(isRuleDisabled(s, 'codebuddy', '/p/a.mdc', 'user')).toBe(true)
-    // An unrelated key stays untouched in either tier.
-    expect(isRuleDisabled(s, 'cursor', '/p/a.mdc', 'project')).toBe(false)
-  })
-
-  it('hands a write the scoped list when one exists, else the bare list', () => {
-    // A scoped write replaces the whole list under its key, so the starting
-    // point must be the effective list or the other rules would be revived.
-    const scoped: ManagerState = {
-      ...defaultState(),
-      disabled: { codebuddy: ['/p/a.mdc'], 'user:codebuddy': ['/p/b.mdc'] },
-    }
-    expect(disabledPaths(scoped, 'codebuddy', 'user')).toEqual(['/p/b.mdc'])
-    expect(disabledPaths(scoped, 'codebuddy', 'project')).toEqual(['/p/a.mdc'])
-    expect(disabledPaths(scoped, 'codebuddy')).toEqual(['/p/a.mdc'])
-    expect(disabledPaths(defaultState(), 'codebuddy', 'user')).toEqual([])
-  })
 })
 
 describe('the state location itself', () => {

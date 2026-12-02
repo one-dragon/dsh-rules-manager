@@ -25,6 +25,9 @@ const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
   path: '/p/codebuddy/a.mdc',
   name: 'a',
   type: 'always',
+  // No pin and the file's own state: the two fields the four-state control reads.
+  override: null,
+  effective: 'always',
   description: 'd',
   descriptionTokens: 10,
   bodyTokens: 100,

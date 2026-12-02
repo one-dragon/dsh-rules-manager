@@ -22,6 +22,8 @@
 | 对外稿件 | 首发稿定稿（标题 A），动作在用户账号 | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png`；发帖包是同目录的 `POST-dsh-discussion.md`（标题与正文分开，正文四张图走 raw 链接） |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
 
+| 规则状态覆盖层 | 实现中（0.2.0 候选） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
+
 ## 待办与「什么时候做」
 
 | # | 待办 | 现在能不能做 | 时机 / 触发条件 | 完成标志 |
@@ -31,7 +33,8 @@
 | 3 | Herdeny 投稿 | 不能 | npm 周下载量出现非零数（`api.npmjs.org/downloads/point/last-week/@one-dragon/dsh-rules-manager` 现在返回 not found），或出现第三方采用案例、被引用记录 | 满足其 contributing 里的一条独立热度证据后再提 |
 | 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
-| 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号 | 稿已定稿（标题 A）并过目；发帖包 `D:/tmp-dshrm/promo/POST-dsh-discussion.md`；官方模板要求项目地址、截图与集成方式 | Discussions 插件专区里出现该主题 |
+| 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**用户已定：先做完功能并发版，再重写稿子去发** | 稿已定稿（标题 A），发帖包 `D:/tmp-dshrm/promo/POST-dsh-discussion.md`；功能发版后按新功能重写 | Discussions 插件专区里出现该主题 |
+| 7 | 规则状态覆盖层进 0.2.0 | 可以，正在进行 | 01→02→03 全绿、`npm run check` 通过、走完发版步骤 | 面板能改四态且规则文件零改写；npm 上 0.2.0 为 latest |
 
 下一次核对：2026-12-09。
 

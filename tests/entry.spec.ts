@@ -253,8 +253,8 @@ describe('apply — the host route that feeds the browser panel', () => {
     // The exact field set the panel's RuleRow declares.
     const expected = [
       'active', 'attached', 'bodyLength', 'bodyTokens', 'description', 'descriptionTokens',
-      'diagnostics', 'disabledBy', 'enabled', 'family', 'name', 'path', 'patterns', 'scope',
-      'sourceKey', 'sourceLabel', 'type',
+      'diagnostics', 'disabledBy', 'effective', 'enabled', 'family', 'name', 'override',
+      'path', 'patterns', 'scope', 'sourceKey', 'sourceLabel', 'type',
     ]
     for (const row of body.rules) {
       expect(Object.keys(row).sort()).toEqual(expected)
@@ -425,13 +425,13 @@ describe('apply — the host route that feeds the browser panel', () => {
     const target = join(project, '.codebuddy', 'rules', 'w2.mdc')
 
     await post(conn.routes[0]!, { action: 'setRule', key: 'codebuddy', path: target, enabled: false })
-    let saved = JSON.parse(await readFile(statePath(), 'utf8')) as { disabled: Record<string, string[]> }
-    expect(saved.disabled['codebuddy']).toContain(target)
+    let saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
+    expect(saved.overrides['codebuddy']?.[target]).toBe('off')
 
-    // Re-enabling removes it rather than accumulating duplicates.
+    // Re-enabling clears the override rather than pinning a second value.
     await post(conn.routes[0]!, { action: 'setRule', key: 'codebuddy', path: target, enabled: true })
-    saved = JSON.parse(await readFile(statePath(), 'utf8')) as { disabled: Record<string, string[]> }
-    expect(saved.disabled['codebuddy'] ?? []).not.toContain(target)
+    saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
+    expect(saved.overrides['codebuddy']?.[target]).toBeUndefined()
   })
 
   it('serializes two concurrent writes so neither loses the other', async () => {
@@ -496,9 +496,9 @@ describe('apply — the host route that feeds the browser panel', () => {
       await post(conn.routes[0]!, { action: 'setRule', key: 'agents', path: projectRule, enabled: false, scope: 'project' })
       await post(conn.routes[0]!, { action: 'setRule', key: 'agents', path: userRule, enabled: false, scope: 'user' })
 
-      const saved = JSON.parse(await readFile(statePath(), 'utf8')) as { disabled: Record<string, string[]> }
-      expect(saved.disabled['project:agents']).toEqual([projectRule])
-      expect(saved.disabled['user:agents']).toEqual([userRule])
+      const saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
+      expect(saved.overrides['project:agents']).toEqual({ [projectRule]: 'off' })
+      expect(saved.overrides['user:agents']).toEqual({ [userRule]: 'off' })
 
       const body = await (await (conn.routes[0]!['fetch'] as () => Promise<Response>)()).json() as {
         rules: Array<Record<string, unknown>>
@@ -514,7 +514,11 @@ describe('apply — the host route that feeds the browser panel', () => {
       // Point state at this fixture before seeding: a previous case in this
       // file already pinned the module-level dir to its own (now deleted) home.
       setStateDir(home)
-      await writeState({ ...defaultState(), disabled: { agents: [userRule] } })
+      // Seeded raw: the legacy field only ever exists in a v1 file now, and
+      // writing it through writeState is exactly what the v2 shape forbids.
+      await writeFile(statePath(), JSON.stringify({
+        version: 1, sources: {}, disabled: { agents: [userRule] }, entryLocation: 'both', budgets: {},
+      }), 'utf8')
 
       const conn = connectionStub()
       const { ctx, listeners } = webContextListeners({ connection: conn.service })
@@ -536,7 +540,15 @@ describe('apply — the host route that feeds the browser panel', () => {
     const conn = connectionStub()
     const { ctx } = webContext({ connection: conn.service })
     apply(ctx as never, resolveConfig())
-    for (const bad of [{ action: 'nope', key: 'codebuddy', enabled: false }, { action: 'setSource' }, 'not-an-object']) {
+    for (const bad of [
+      { action: 'nope', key: 'codebuddy', enabled: false },
+      { action: 'setSource' },
+      // A four-state write whose state is not one of the three, and one with no
+      // path at all: both must be refused before anything is written.
+      { action: 'setRuleState', key: 'codebuddy', path: '/p/a.mdc', state: 'sometimes' },
+      { action: 'setRuleState', key: 'codebuddy', state: 'off' },
+      'not-an-object',
+    ]) {
       const response = await post(conn.routes[0]!, bad)
       expect(response.status).toBe(400)
       expect((await response.json() as { ok: boolean }).ok).toBe(false)
@@ -1301,6 +1313,16 @@ describe('apply — a touched file makes a file-scoped rule resident', () => {
     return decision.messages[1]!.content[0]!.text ?? null
   }
 
+  /** POST one action at the panel route, the same body the browser panel sends. */
+  async function postAction(routes: Array<Record<string, unknown>>, action: unknown): Promise<Response> {
+    const fetch = routes[0]!['fetch'] as (req: Request) => Promise<Response>
+    return fetch(new Request('http://localhost/api/rules-manager/rules.json', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(action),
+    }))
+  }
+
   it('subscribes to tools/result only when injection is on', () => {
     const on = fakeContext()
     apply(on.ctx as never, resolveConfig())
@@ -1499,5 +1521,60 @@ describe('apply — a touched file makes a file-scoped rule resident', () => {
     // recent session's touches; the row has to agree with what was injected.
     expect(row?.['attached']).toBe(true)
     expect(row?.['type']).toBe('requested')
+  })
+
+  it('does not let a touch promote a rule the user pinned to on-demand', async () => {
+    // The pin asks for the index line only. The session touching a matching file
+    // must not turn the rule resident behind the user's back.
+    const scoped = await writeScopedRule()
+    const { ctx, listeners, results, routes } = panelContext()
+    apply(ctx as never, resolveConfig())
+    const agent = {}
+    await blockFor(listeners, agent)
+
+    const write = await postAction(routes, { action: 'setRuleState', key: 'codebuddy', path: scoped, state: 'requested' })
+    expect(write.status).toBe(200)
+
+    results[0]!({ name: 'read', agent, arguments: { file_path: 'src/a.ts' } }, { isError: false })
+
+    const block = await blockFor(listeners, agent)
+    expect(block).not.toContain(SCOPED_BODY)
+    expect(block).toContain('- ' + scoped + ': ')
+
+    const route = routes[0]!['fetch'] as () => Promise<Response>
+    const body = await (await route()).json() as { rules: Array<Record<string, unknown>> }
+    const row = body.rules.find((r) => r['path'] === scoped)
+    // The row agrees with the injected block: still on demand, not attached.
+    expect(row?.['override']).toBe('requested')
+    expect(row?.['effective']).toBe('requested')
+    expect(row?.['attached']).toBe(false)
+  })
+
+  it('injects a file-disabled rule once the user pins it to always', async () => {
+    const file = join(project, '.codebuddy', 'rules', 'fm-pinned.mdc')
+    await writeFile(file, '---\ndescription: fmp\nalwaysApply: true\nenabled: false\n---\nFM PINNED BODY\n', 'utf8')
+    const { ctx, listeners, routes } = panelContext()
+    apply(ctx as never, resolveConfig())
+    const agent = {}
+
+    const before = await blockFor(listeners, agent)
+    expect(before).not.toContain('FM PINNED BODY')
+
+    const response = await postAction(routes, { action: 'setRuleState', key: 'codebuddy', path: file, state: 'always' })
+    expect(response.status).toBe(200)
+    const body = await response.json() as { rules: Array<Record<string, unknown>> }
+    const row = body.rules.find((r) => r['path'] === file)
+    // The row keeps the file's own declaration beside the pin, so the panel can
+    // still say "the file says disabled" and offer the way back.
+    expect(row?.['enabled']).toBe(false)
+    expect(row?.['override']).toBe('always')
+    expect(row?.['effective']).toBe('always')
+    expect(row?.['disabledBy']).toBe(null)
+
+    const after = await blockFor(listeners, agent)
+    expect(after).toContain('FM PINNED BODY')
+
+    const saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
+    expect(saved.overrides['codebuddy']?.[file]).toBe('always')
   })
 })

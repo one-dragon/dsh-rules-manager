@@ -17,8 +17,9 @@ import { renderRulesBlock } from './render.ts'
 import { planInjection } from './inject.ts'
 import { findProjectRoot, scanAll, type ScanResult } from './scan.ts'
 import { createReadRulesTool, type RequestableIndex } from './tool-read-rules.ts'
-import { disabledPaths, isRuleDisabled, isSourceEnabled, readState, scopedKey, setStateDir, writeState } from './state.ts'
+import { isRuleOverride, isSourceEnabled, readState, scopedKey, setStateDir, writeState } from './state.ts'
 import type { ManagerState } from './state.ts'
+import { applyOverride, demandedPaths, overrideFor, withOverride, withoutDemanded } from './rule-state.ts'
 import { SOURCES } from './scan.ts'
 import { resolveWorkspace, type SessionsLike, type WorkspaceSource } from './workspace.ts'
 import { attachedRules, createTouches, touchedFilesOf, type AttachResult, type Touches } from './attach.ts'
@@ -48,6 +49,15 @@ const SCAN_KIND: DiagnosticKind = 'scan'
 /** One agent's scanned catalog, its requestable subset, and the root it came from. */
 interface ScanEntry {
   readonly rules: readonly Rule[]
+  /**
+   * Paths the user explicitly pinned to on-demand.
+   *
+   * Kept apart from {@link ScanEntry.rules} because attachment has to see them:
+   * a rule whose file says `always` but whose override says `requested` is in the
+   * catalog, and the touching of a matching file must not quietly turn it back
+   * into a resident rule.
+   */
+  readonly demanded: ReadonlySet<string>
   /** Everything scanned, before the state switches filtered it. */
   readonly allRules: readonly Rule[]
   readonly index: RequestableIndex
@@ -177,6 +187,19 @@ function parseAction(value: unknown): RulesAction | null {
     const location = candidate['location']
     return isRulesEntryLocation(location) ? { action: 'setEntry', location } : null
   }
+  // Ahead of the `enabled` guard as well: this action carries a nullable state
+  // instead of a boolean, and no key of its own beyond the one every per-source
+  // action shares.
+  if (candidate['action'] === 'setRuleState') {
+    if (typeof candidate['key'] !== 'string' || candidate['key'] === '') return null
+    if (typeof candidate['path'] !== 'string' || candidate['path'] === '') return null
+    const override = candidate['state']
+    if (override !== null && !isRuleOverride(override)) return null
+    return {
+      action: 'setRuleState', key: candidate['key'], path: candidate['path'],
+      state: override, scope: parseScope(candidate['scope']),
+    }
+  }
   if (typeof candidate['enabled'] !== 'boolean') return null
   if (typeof candidate['key'] !== 'string' || candidate['key'] === '') return null
   if (candidate['action'] === 'setSource') {
@@ -210,16 +233,28 @@ function toRow(
   sourceOn: boolean,
   attached: ReadonlySet<string>,
 ): RuleRow {
-  const byState = isRuleDisabled(state, rule.sourceKey, rule.path, rule.scope)
+  const override = overrideFor(state, rule.sourceKey, rule.path, rule.scope)
+  // Resolved once and reused: the switch, the override and the attachment are
+  // three views of one verdict, and deriving them from separate lookups is how a
+  // row ends up disagreeing with the block that was actually injected.
+  const applied = applyOverride(rule, state)
+  const effective: RuleRow['effective'] = applied === null ? 'off' : applied.type
+  // A rule the override removed reports `state`: that is the layer the user has
+  // to undo, and the one the panel offers to undo. Only a rule nothing
+  // overrides can be off because of its own frontmatter.
   const disabledBy: RuleRow['disabledBy'] = !sourceOn
     ? 'source'
-    : byState
+    : applied === null
       ? 'state'
-      : rule.enabled ? null : 'frontmatter'
+      : applied.enabled ? null : 'frontmatter'
   return {
     path: rule.path,
     name: rule.name,
+    // The file's own declaration, kept beside the override so the panel can say
+    // "the file says X" and offer to restore it.
     type: rule.type,
+    override,
+    effective,
     description: rule.description,
     descriptionTokens: rule.descriptionTokens,
     bodyTokens: rule.bodyTokens,
@@ -240,7 +275,11 @@ function toRow(
     // A view of the current request, not a property of the file: the rule is
     // still written as on-demand, and stays on-demand in a session that never
     // touches a file its patterns match.
-    attached: attachedNow(rule.type, attached, rule.path),
+    // The effective type, not the file's: an override that demoted the rule to
+    // on-demand also had its path dropped from `attached` (see
+    // `withoutDemanded`), and a row must not report a residency the injected
+    // block never granted.
+    attached: attachedNow(effective, attached, rule.path),
     // "line" travels only when the scanner had one: a diagnostic about a
     // directory has no line, and inventing one would point at a wrong place.
     // "kind" separates these from the scan's own rows, which are published
@@ -251,11 +290,16 @@ function toRow(
   }
 }
 
-/** Whether one rule is in effect under the given state. */
+/**
+ * Whether one rule is in effect under the given state.
+ *
+ * The source switch first, then the resolved override: an override decides one
+ * rule, and it never resurrects a rule whose whole source is switched off.
+ */
 function isActive(rule: Rule, state: ManagerState): boolean {
-  return isSourceEnabled(state, rule.sourceKey, rule.scope)
-    && !isRuleDisabled(state, rule.sourceKey, rule.path, rule.scope)
-    && rule.enabled
+  if (!isSourceEnabled(state, rule.sourceKey, rule.scope)) return false
+  const applied = applyOverride(rule, state)
+  return applied !== null && applied.enabled
 }
 
 /**
@@ -509,10 +553,17 @@ export function apply(ctx: Context, config: Config): void {
   ): ScanEntry => {
     // The injected catalog stays filtered to rules that are in effect: the
     // panel's need to *list* a disabled rule must never add it to the prompt.
-    const rules = result.rules.filter((rule) =>
-      isSourceEnabled(state, rule.sourceKey, rule.scope)
-        && !isRuleDisabled(state, rule.sourceKey, rule.path, rule.scope),
-    )
+    const rules: Rule[] = []
+    for (const rule of result.rules) {
+      if (!isSourceEnabled(state, rule.sourceKey, rule.scope)) continue
+      const applied = applyOverride(rule, state)
+      if (applied === null) continue
+      rules.push(applied)
+    }
+    // Resolved from the whole scan, not from the list above: a pin on a rule in
+    // a switched-off source is still the user's decision, and the attachment
+    // filter must not start depending on which sources happen to be on.
+    const demanded = demandedPaths(result.rules, state)
     const roots = result.roots.map((root) => ({
       key: root.source.key,
       scope: root.scope,
@@ -528,6 +579,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     return {
       rules,
+      demanded,
       allRules: result.rules,
       index,
       projectRoot,
@@ -754,8 +806,11 @@ export function apply(ctx: Context, config: Config): void {
     lastPanelAttachments = attachment
     // Every scanned rule is published; `active`/`disabledBy` carry the state, so
     // the panel can list and toggle a disabled rule instead of losing it.
+    // One filtered set for every row: a rule the user pinned to on-demand is
+    // published as not attached, exactly as the injected block leaves it.
+    const attached = withoutDemanded(attachment.attached, entry.demanded)
     const rules = entry.allRules.map((rule) =>
-      toRow(rule, state, isSourceEnabled(state, rule.sourceKey, rule.scope), attachment.attached))
+      toRow(rule, state, isSourceEnabled(state, rule.sourceKey, rule.scope), attached))
     return {
       rules,
       sources: toSourceRows(entry, state),
@@ -799,15 +854,16 @@ export function apply(ctx: Context, config: Config): void {
       // A scoped write lands under its scope-qualified key; an unscoped one keeps
       // writing the legacy bare entry, and neither ever removes the other.
       updated = { ...state, sources: { ...state.sources, [scopedKey(parsed.key, parsed.scope)]: parsed.enabled } }
+    } else if (parsed.action === 'setRuleState') {
+      // The whole write, in one call: `null` clears the override and hands the
+      // decision back to the file instead of pinning a second value.
+      updated = withOverride(state, parsed.key, parsed.path, parsed.state, parsed.scope)
     } else {
-      // Start from the effective list: a scoped write replaces the whole list
-      // under its key, so ignoring it would re-enable every other rule the legacy
-      // bare entry (or this tier) had switched off.
-      const current = disabledPaths(state, parsed.key, parsed.scope)
-      const next = parsed.enabled
-        ? current.filter((p) => p !== parsed.path)
-        : current.includes(parsed.path) ? [...current] : [...current, parsed.path]
-      updated = { ...state, disabled: { ...state.disabled, [scopedKey(parsed.key, parsed.scope)]: next } }
+      // The legacy two-state action kept for a client built before
+      // `setRuleState`: on clears this rule's override, off pins it. It cannot
+      // express always/requested, which is why the current panel no longer
+      // sends it.
+      updated = withOverride(state, parsed.key, parsed.path, parsed.enabled ? null : 'off', parsed.scope)
     }
     await writeState(updated)
 
@@ -960,7 +1016,8 @@ export function apply(ctx: Context, config: Config): void {
     // tool continuations that legitimately carry no user message.
     if (step === 1 && decision.messages.length === 0) return decision
 
-    const { rules, projectRoot, cwd } = await loadFor(agent, signal)
+    const entry = await loadFor(agent, signal)
+    const { rules, projectRoot, cwd } = entry
     // The session's own files decide which on-demand rules stop being on demand
     // for this and every later request in the session (the touch list is not
     // consumed by reading it). See `attach.ts` for the matching rules.
@@ -973,7 +1030,9 @@ export function apply(ctx: Context, config: Config): void {
       perRuleMax: config.perRuleMax,
       userRulesTotal: config.userRulesTotal,
       projectRulesTotal: config.projectRulesTotal,
-      attached: attached.attached,
+      // Same filtered set the panel gets, so the block that is injected and the
+      // resident/on-demand reading the panel shows can never disagree.
+      attached: withoutDemanded(attached.attached, entry.demanded),
     })
     if (block === '') return decision
 
