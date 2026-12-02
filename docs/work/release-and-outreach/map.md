@@ -19,7 +19,7 @@
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 | 本地 tracker | 0 条 open ticket | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；spec 里过时的状态行同时删除 |
-| 对外稿件 | 调研完成，稿未写 | 平台与写作两份调研在仓库外（`D:/tmp-dshrm/promo/platforms.md`、`writing.md`），规则落成项目级 skill `.dsh/skills/zh-outreach-writing/SKILL.md` |
+| 对外稿件 | 稿已成，等用户过目 | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png` |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
 
 ## 待办与「什么时候做」
