@@ -18,11 +18,10 @@
 | 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
-| 本地 tracker | 0 条 open ticket | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；spec 里过时的状态行同时删除 |
-| 对外稿件 | 首发稿定稿（标题 A），动作在用户账号 | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png`；发帖包是同目录的 `POST-dsh-discussion.md`（标题与正文分开，正文四张图走 raw 链接） |
+| 本地 tracker | rule-state-override：01 与 03 已完成，02 进行中，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性的宿主与文档在提交 `a55d4a3`，面板控件尚未提交 |
+| 对外稿件 | 稿已定稿但要按 0.2.0 重写（用户已定：先做完功能发版，再重写再发） | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png`；发帖包是同目录的 `POST-dsh-discussion.md`（标题与正文分开，正文四张图走 raw 链接） |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
-
-| 规则状态覆盖层 | 实现中（0.2.0 候选） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
+| 规则状态覆盖层 | 宿主与文档已提交，面板控件进行中（0.2.0 候选） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
 
 ## 待办与「什么时候做」
 
@@ -34,7 +33,7 @@
 | 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
 | 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**用户已定：先做完功能并发版，再重写稿子去发** | 稿已定稿（标题 A），发帖包 `D:/tmp-dshrm/promo/POST-dsh-discussion.md`；功能发版后按新功能重写 | Discussions 插件专区里出现该主题 |
-| 7 | 规则状态覆盖层进 0.2.0 | 可以，正在进行 | 01→02→03 全绿、`npm run check` 通过、走完发版步骤 | 面板能改四态且规则文件零改写；npm 上 0.2.0 为 latest |
+| 7 | 规则状态覆盖层进 0.2.0 | 进行中：01 与 03 已在 `a55d4a3`，02 正在写面板控件 | 02 落地后跑全量 `npm run check`，再走发版步骤七步 | 面板能改四态且规则文件零改写；npm 上 0.2.0 为 latest |
 
 下一次核对：2026-12-09。
 
