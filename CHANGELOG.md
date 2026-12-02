@@ -3,6 +3,33 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-02
+
+Second release, published to npm on 2026-12-02. It adds one layer of user control: a single rule's state can now be pinned from the panel, without the plugin ever writing a rule file.
+
+### Added
+
+- **Per-rule state overrides.** A rule's state used to be whatever its own file declared. The panel could switch a whole source off, but not answer "this one rule, always, whatever the file says". `state.json` now carries `overrides`, keyed by source (the scoped key) and then by the rule file's absolute path - the only stable identity a rule has, since names are neither unique nor stable. The three pinable states are `always`, `requested` and `off`; "follow the file" is the *absence* of an entry rather than a fourth value, so clearing a pin deletes the key, and a state file a 0.1.0 user already had reads exactly like one whose owner never pinned anything. A scoped tier with an empty map is kept as an empty map on purpose: it says "this tier has no pins of its own" and stops the read from falling back to the bare key.
+
+- **One resolution function.** `src/rule-state.ts` owns `overrideFor` (scoped tier first, then the bare key), `applyOverride` (an `off` pin drops the rule; `always`/`requested` force the type and re-enable a rule its frontmatter had switched off), `withOverride`, and `demandedPaths` / `withoutDemanded`. The injected `<rules>` block, the cost model, the `read_rules` tool and the panel row all ask that one function, so they cannot disagree about what is in effect - the failure mode this feature exists to avoid. The old, scattered `isRuleDisabled` filter is gone.
+
+- **A four-state control on every rule row.** The switch could only say on or off, and the two states it could not express - "follow the file" and "my pin outranks the file" - are exactly the ones this release adds. Each row now carries a select offering *Follow file* (named with the type the file declares), *Always*, *On demand* and *Disabled*, plus a *Reset* button that appears only once a pin exists. The row keeps saying what the file itself declares, a row whose source is switched off shows its pin greyed out rather than hiding it, and a rule its own frontmatter had disabled is now pinnable - only a switched-off source still greys the control out. All four writes go through one action, `setRuleState`; the host still accepts the old `setRule` action, but nothing in the client sends it.
+
+- **`GLOSSARY.md` and an ADR.** The panel, the state file and the injected block all talk about states, so the words are now written down: 来源 / 规则 / 常驻 / 按需 / 手动 / 停用 / 覆盖 / 跟随文件 / 文件作用域附着, each with what not to call it. `docs/adr/0001-rule-state-overrides.md` records the decision and the three rejected alternatives: rewriting rule files, writing a companion file next to each rule, and leaving the panel with a switch only.
+
+### Changed
+
+- **`state.json` is version 2.** `disabled` (a per-source list of paths) is replaced by `overrides`. A version 1 file is migrated while it is read, never on disk, and an explicit version 2 value for the same path wins over the legacy list; the first settings write persists version 2 only, so the old field disappears the first time the file is touched.
+
+- **The row's bucket and note follow the effective state, not the file's.** The status tabs, the row's colour bucket and the reason line under the name now read `effective`, so a rule pinned to *Always* sorts and counts under always-on even though its file says on-demand. For a row nothing pins, the two values are identical and nothing moves.
+
+- **The panel image and the browser lane's recorded markup were re-shot.** `docs/panel.png` and `docs/panel-dark.png` (both READMEs, both locale detail pages) now show the four-state control on all fourteen fixture rows, including a pinned-off row carrying its *Reset* button and the wording that says what the file declares. The byte-compared snapshot in `tests/browser/` was re-recorded with it, and the screenshot fixture learned the two new row fields.
+
+### Notes
+
+- **The read-only promise is unchanged.** Overrides are written to `state.json` only; no rule file is created, edited or deleted, and the delivery checks still assert it (`mutable: false` on every source, and every write through `writeState`).
+
+- **Known limit, recorded rather than hidden.** The browser bundle cannot import `src/rule-state.ts` (that chain reaches `node:fs` through `src/state.ts`), so the client re-derives a row's outcome from the payload. `tests/gaps.spec.ts` pins that copy to the host's real `applyOverride` across every pin x file type x file switch x source state; the `disabledBy` priority itself is still written a third time in that case, which its comment says out loud.
 ## [0.1.0] - 2026-12-01
 
 First release, published to npm on 2026-12-01. It also covers the work that landed after the release notes were first drafted, so the sections below describe one release rather than an unreleased pile on top of a published one.

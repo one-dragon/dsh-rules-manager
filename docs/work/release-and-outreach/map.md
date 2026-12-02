@@ -21,7 +21,7 @@
 | 本地 tracker | rule-state-override：01 与 03 已完成，02 进行中，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性的宿主与文档在提交 `a55d4a3`，面板控件尚未提交 |
 | 对外稿件 | 稿已定稿但要按 0.2.0 重写（用户已定：先做完功能发版，再重写再发） | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png`；发帖包是同目录的 `POST-dsh-discussion.md`（标题与正文分开，正文四张图走 raw 链接） |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
-| 规则状态覆盖层 | 宿主与文档已提交，面板控件进行中（0.2.0 候选） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
+| 规则状态覆盖层 | 已实现，随 0.2.0 发布（宿主 `a55d4a3`、面板 `8c5a354`） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
 
 ## 待办与「什么时候做」
 
@@ -39,7 +39,7 @@
 
 ## 发版步骤（0.1.0 实测走通的路径）
 
-1. `git status` 干净，`npm run check` 绿（typecheck + 测试 + build + 终检）。
+1. `git status` 干净，`npm run check` 绿（typecheck + 测试 + build + 终检）。**提交前先做内容比对审计**：`git ls-files -s | while read -r mode hash stage path; do [ "$(git hash-object -- "$path")" = "$hash" ] || echo "$path"; done` —— 本机的文件工具会保留 mtime，改动前后字节数相同的文件 git 会当它没变（2026-12-02 踩过：`25 个` → `26 个` 没进 `a55d4a3`，本地绿而 CI 红）。
 2. 更新 `CHANGELOG.md`：加版本标题与日期，不要留 `[Unreleased]`；`npm run verify` 会断言当前版本有条目。
 3. `npm whoami` 应回 `one-dragon`。本机 `~/.npmrc` 里是 bypass-2FA granular token（有有效期，过期就重新生成；token 本体不进仓库、不进任何文档）。
 4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。
