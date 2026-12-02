@@ -19,7 +19,7 @@
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 | 本地 tracker | rule-state-override：01、02、03 已完成，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
-| 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文 `draft-juejin.md` 仍待按 0.2.0 重写；四张图走 raw 链接，面板图取 `docs/panel*.png` |
+| 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文已按 0.2.0 重写为 `draft-juejin.v2.md`（2,238 汉字、4 张 raw 图、文末 AIGC 声明；43 处 `文件:行` 引用已逐条回仓库核对）；四张图走 raw 链接，面板图取 `docs/panel*.png` |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config` |
 | 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0 |
 
