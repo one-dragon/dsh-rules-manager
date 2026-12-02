@@ -18,7 +18,7 @@
 | 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
-| 本地 tracker | 1 条 open ticket | `docs/work/file-scoped-attachment/issues/01-file-scoped-attachment.md` 是 `ready-for-human`：实现与机器验证都已就位，只等人工验收，见下表第 6 行 |
+| 本地 tracker | 0 条 open ticket | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；spec 里过时的状态行同时删除 |
 
 ## 待办与「什么时候做」
 
@@ -29,7 +29,6 @@
 | 3 | Herdeny 投稿 | 不能 | npm 周下载量出现非零数（`api.npmjs.org/downloads/point/last-week/@one-dragon/dsh-rules-manager` 现在返回 not found），或出现第三方采用案例、被引用记录 | 满足其 contributing 里的一条独立热度证据后再提 |
 | 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
-| 6 | file-scoped-attachment 的人工验收 | 能，但要你本人点头 | 不依赖任何外部方，随时可做 | ticket 的 `Status:` 落成你认可的值（triage 词表五个取值里没有完成态，唯一完成词是 wayfinding 一节的 `resolved`），并决定真机端到端缺口是留作已知限制还是继续投入 |
 
 下一次核对：2026-12-09。
 

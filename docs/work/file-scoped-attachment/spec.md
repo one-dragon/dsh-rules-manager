@@ -1,7 +1,5 @@
 # Spec: 文件级作用域规则的自动附着
 
-Status: ready-for-agent
-
 Slug: `file-scoped-attachment`
 
 ## Problem Statement
