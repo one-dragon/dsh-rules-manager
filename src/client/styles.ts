@@ -242,6 +242,19 @@ export const PANEL_CSS = `
 .dshrm-switch input:checked+.dshrm-track::after{transform:translateX(14px)}
 .dshrm-switch input:disabled+.dshrm-track{opacity:.45;cursor:not-allowed}
 .dshrm-switch input:focus-visible+.dshrm-track{box-shadow:0 0 0 var(--dsw-focus-ring-width,2px) var(--dsw-focus-ring-color,rgba(77,107,254,.4))}
+/* ---- four-state control ---- */
+/* One select carries the row's whole state: a native select keeps the four
+   options in a single place on a row that already holds a name, a tag, a cost
+   and a note. The file's own declaration rides beside it rather than inside an
+   option label, so "the file says X" stays readable at a glance - including on a
+   row whose source is off and whose control is therefore greyed out. */
+.dshrm-state{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:360px}
+.dshrm-state-select{width:auto;max-width:220px}
+.dshrm-state-select:disabled{opacity:.6;cursor:not-allowed}
+.dshrm-reset{padding:3px 8px;font-size:11px;cursor:pointer;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-brand-primary,#4d6bfe);border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3))}
+.dshrm-reset:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary,#4d6bfe)}
+.dshrm-reset:disabled{opacity:.5;cursor:not-allowed}
+.dshrm-file-says{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8b8b);white-space:nowrap}
 /* ---- states ---- */
 .dshrm-error{margin:0;font-size:12px;color:var(--dsw-alias-state-error-primary,#ef7272)}
 .dshrm-note{margin:0;font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#8b8b8b)}

@@ -74,7 +74,7 @@ window.__ModuleLoader__ = {
     snapshots: [],
     posts: [],
     errors: [],
-    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "" }
+    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "", etaValue: "" }
   }
 
   function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms) }) }
@@ -163,17 +163,25 @@ window.__ModuleLoader__ = {
     report.snapshots[1] = document.getElementById("root").innerHTML
 
     var row = document.querySelector('li[data-rule="home/.claude/eta.md"]')
-    var toggle = row === null ? null : row.querySelector('input[role="switch"]')
-    if (toggle === null) throw new Error("the eta rule switch was not rendered")
-    if (toggle.checked !== true) throw new Error("the eta rule switch was already off before the click")
-    toggle.click()
-    await waitFor("the setRule write request", 10000, function () { return window.__dshrmPosts.length > 0 })
+    var control = row === null ? null : row.querySelector("select.dshrm-state-select")
+    if (control === null) throw new Error("the eta rule state control was not rendered")
+    if (control.value !== "follow") throw new Error("the eta rule control did not start on Follow file")
+    // React tracks a controlled <select>'s value on the node itself, so the
+    // assignment has to go through the prototype setter for the change event to
+    // carry a new value; a plain control.value = "off" is swallowed by the tracker.
+    var setValue = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set
+    setValue.call(control, "off")
+    control.dispatchEvent(new Event("change", { bubbles: true }))
+    await waitFor("the setRuleState write request", 10000, function () { return window.__dshrmPosts.length > 0 })
     await waitFor("the eta row to render as off", 10000, function () {
       var li = document.querySelector('li[data-rule="home/.claude/eta.md"]')
       return li !== null && li.className.indexOf("dshrm-off") !== -1
     })
     await sleep(50)
     report.snapshots[2] = document.getElementById("root").innerHTML
+    // What the control itself reads now, not what the markup implies.
+    var settled = document.querySelector('li[data-rule="home/.claude/eta.md"] select.dshrm-state-select')
+    report.meta.etaValue = settled === null ? "" : settled.value
 
     function pressEntry(label) {
       var group = document.querySelector(".dshrm-entry")
@@ -220,7 +228,7 @@ window.__ModuleLoader__ = {
       scannedAt: 0,
       state: "ready",
       onRetry: function () {},
-      onToggleRule: function () {},
+      onSetRuleState: function () {},
       onToggleSource: function () {},
       pending: [],
       error: null,

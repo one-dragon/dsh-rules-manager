@@ -209,8 +209,10 @@ const THEME_CSS = [
 type ShotRule = Record<string, unknown>
 
 function shotRule(over: ShotRule): ShotRule {
-  return {
+  const row: ShotRule = {
     type: 'requested',
+    // 宿主总会下发 override；夹具显式写 null，表示这一行跟随文件。
+    override: null,
     description: '按需加载的规则：只有描述这一行常驻，正文等模型点名才加载。',
     descriptionTokens: 26,
     bodyTokens: 0,
@@ -227,6 +229,9 @@ function shotRule(over: ShotRule): ShotRule {
     diagnostics: [],
     ...over,
   }
+  // 生效态由宿主按「文件声明 + 覆盖」算好后下发；夹具没写 effective 时按自己
+  // 的 type 补齐，免得图里出现与文件类型不符的生效态。
+  return row['effective'] === undefined ? { effective: row['type'], ...row } : row
 }
 
 const PROJECT = 'D:/project/.codebuddy/rules'
@@ -259,9 +264,9 @@ const SHOT_RULES: readonly ShotRule[] = [
     description: '样式变量优先，避免深层选择器与魔法数字。' }),
   shotRule({ path: PROJECT + '/cleanup-temp-files.md', name: 'cleanup-temp-files', enabled: false, active: false, disabledBy: 'frontmatter', bodyTokens: 74,
     description: '临时文件用完就删，不要留在仓库里。' }),
-  shotRule({ path: PROJECT + '/large-file-optimization.md', name: 'large-file-optimization', enabled: false, active: false, disabledBy: 'state', bodyTokens: 132,
+  shotRule({ path: PROJECT + '/large-file-optimization.md', name: 'large-file-optimization', override: 'off', effective: 'off', enabled: false, active: false, disabledBy: 'state', bodyTokens: 132,
     description: '单文件过大时的拆分与懒加载策略。' }),
-  shotRule({ path: PROJECT + '/project-conventions.md', name: 'project-conventions', enabled: false, active: false, disabledBy: 'state', bodyTokens: 168,
+  shotRule({ path: PROJECT + '/project-conventions.md', name: 'project-conventions', override: 'off', effective: 'off', enabled: false, active: false, disabledBy: 'state', bodyTokens: 168,
     description: '本仓库的目录、命名与提交信息约定。' }),
   shotRule({ path: PROJECT + '/tdesign-d2c-agent.md', name: 'tdesign-d2c-agent', enabled: false, active: false, disabledBy: 'frontmatter', bodyTokens: 146,
     description: '设计稿转代码走 TDesign 组件，不手写等价物。' }),

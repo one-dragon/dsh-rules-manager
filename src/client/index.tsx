@@ -21,9 +21,9 @@ import { installPanelStyles } from './styles.ts'
 import { BRAND_ICONS } from './brand-icons.ts'
 import { ENTRY_ROUTE, RULES_ROUTE, isRulesEntryLocation, resolveUrl, type RuleDiagnosticRow, type RuleRow, type RuleSourceRow, type RulesAction, type RulesEntryLocation, type RulesPayload } from '../panel.ts'
 import {
-  costReport, disabledReasonKey, filterByScope, filterRules, format, groupBySource, noteKeyOf, optimistic,
-  residentTokens, ruleCost, ruleSourceId, scopeIn, sortByCost, sourceId, sourceKeyOf, statusCounts, statusIn, statusOf,
-  tabStep, totalResidentTokens, type SourceGroup, type ScopeTab, type StatusTab,
+  choiceOf, costReport, disabledReasonKey, filterByScope, filterRules, format, groupBySource, noteKeyOf, optimistic,
+  overrideOf, residentTokens, ruleCost, ruleSourceId, scopeIn, sortByCost, sourceId, sourceKeyOf, statusCounts, statusIn,
+  statusOf, tabStep, totalResidentTokens, type SourceGroup, type ScopeTab, type StatusTab,
 } from './group.ts'
 
 // Re-exported so the existing tests and any consumer keep resolving them here.
@@ -325,7 +325,7 @@ export function TokenBreakdown({ rules, diagnostics, t, onClose }: {
   )
 }
 
-export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, selectedWorkspace = null, onSelectWorkspace, state, onRetry, refreshing = false, onRefresh, onToggleRule, onToggleSource, pending, error, scanDiagnostics = [], truncated = false, entryLocation = 'both', onSetEntryLocation, entryPending = false }: RulesPanelProps & {
+export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, selectedWorkspace = null, onSelectWorkspace, state, onRetry, refreshing = false, onRefresh, onSetRuleState, onToggleSource, pending, error, scanDiagnostics = [], truncated = false, entryLocation = 'both', onSetEntryLocation, entryPending = false }: RulesPanelProps & {
   rules: readonly RuleRow[]
   sources: readonly RuleSourceRow[]
   workspace: { readonly path: string | null; readonly source: string; readonly options?: readonly string[] }
@@ -341,7 +341,8 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
   readonly refreshing?: boolean
   /** Force a read past the host's caches; falls back to onRetry when absent. */
   readonly onRefresh?: () => void
-  onToggleRule: (rule: RuleRow, enabled: boolean) => void
+  /** Write one rule's four-state choice; `null` restores the file's own state. */
+  onSetRuleState: (rule: RuleRow, state: RuleRow['override']) => void
   onToggleSource: (group: SourceGroup, enabled: boolean) => void
   /** Paths/keys currently waiting on the host, so a row can disable itself. */
   pending: readonly string[]
@@ -766,7 +767,7 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
                           rule={rule}
                           t={t}
                           busy={pending.includes(rule.path)}
-                          onToggle={onToggleRule}
+                          onSetState={onSetRuleState}
                         />
                       ))}
                     </ul>
@@ -824,16 +825,19 @@ export function ScanDiagnosticRow({ row, t }: {
   )
 }
 
-/** One rule row: name, badges, two-line description, reason, and its switch. */
-export function RuleItem({ rule, t, busy, onToggle, openDiagnostics, onToggleDiagnostics }: {
+/** One rule row: name, badges, two-line description, reason, and its state. */
+export function RuleItem({ rule, t, busy, onSetState, openDiagnostics, onToggleDiagnostics }: {
   rule: RuleRow
   t: (key: string) => string
   busy: boolean
-  onToggle: (rule: RuleRow, enabled: boolean) => void
+  onSetState: (rule: RuleRow, state: RuleRow['override']) => void
   /** Controlled fold state; omit to let the row own it. */
   openDiagnostics?: boolean
   onToggleDiagnostics?: (open: boolean) => void
 }) {
+  // The host always sends `override`; the fallback only covers a hand-written
+  // fixture that predates the field, and reads as "follow the file".
+  const override = rule.override ?? null
   const bucket = statusOf(rule)
   const cost = ruleCost(rule)
   const reason = disabledReasonKey(rule)
@@ -888,20 +892,49 @@ export function RuleItem({ rule, t, busy, onToggle, openDiagnostics, onToggleDia
           )
           : null}
       </div>
-      {/* The name carries the tier as well: the same rule can exist in both,
-          and "a" twice over is exactly the ambiguity this is here to remove. */}
-      <label className="dshrm-switch" title={t('toggleRule')}>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-checked={rule.active}
+      {/* The four-state control. A switch could only say on/off; the two states
+          it could not express - "follow the file" and "the file wins" - are
+          exactly what this panel is for, so the row carries a select. Its
+          accessible name carries the tier too: the same rule can exist in both,
+          and "a" twice over is the ambiguity this is here to remove. */}
+      <div className="dshrm-state">
+        <select
+          className="dshrm-select dshrm-state-select"
+          title={t('toggleRule')}
+          value={choiceOf(override)}
           aria-label={format(t('switchRule'), { name: rule.name, scope: t('scope.' + rule.scope) })}
-          checked={rule.active}
-          disabled={busy || rule.disabledBy === 'frontmatter' || rule.disabledBy === 'source'}
-          onChange={(event) => onToggle(rule, event.currentTarget.checked)}
-        />
-        <span className="dshrm-track" />
-      </label>
+          disabled={busy || rule.disabledBy === 'source'}
+          onChange={(event) => onSetState(rule, overrideOf(event.currentTarget.value))}
+        >
+          <option value="follow">{format(t('state.follow'), { type: t('type.' + rule.type) })}</option>
+          <option value="always">{t('state.always')}</option>
+          <option value="requested">{t('state.requested')}</option>
+          <option value="off">{t('state.off')}</option>
+        </select>
+        {/* Reset is offered only where there is something to reset: a row already
+            following its file needs no second control. The source-off row keeps
+            its Reset visible but disabled, so the override it holds stays
+            readable instead of disappearing with the control. */}
+        {override === null
+          ? null
+          : (
+            <button
+              type="button"
+              className="dshrm-reset"
+              disabled={busy || rule.disabledBy === 'source'}
+              aria-label={format(t('stateResetLabel'), { name: rule.name, scope: t('scope.' + rule.scope) })}
+              onClick={() => onSetState(rule, null)}
+            >
+              {t('state.reset')}
+            </button>
+          )}
+        {/* What the file itself declares, shown exactly when the two can differ:
+            an overridden row, and a row whose source is off - the greyed-out
+            control must still say which state it is holding. */}
+        {override !== null || rule.disabledBy === 'source'
+          ? <span className="dshrm-file-says">{format(t('state.fileSays'), { type: t('type.' + rule.type) })}</span>
+          : null}
+      </div>
     </li>
   )
 }
@@ -1094,10 +1127,11 @@ export function useRules(route: string = RULES_ROUTE) {
     }
   }, [route, workspacePath])
 
-  const toggleRule = useCallback((rule: RuleRow, enabled: boolean) => {
+  const setRuleState = useCallback((rule: RuleRow, state: RuleRow['override']) => {
     // The tier travels with the write, so a row in one tier cannot flip the
-    // same-named rule in the other.
-    void send({ action: 'setRule', key: rule.sourceKey, path: rule.path, enabled, scope: rule.scope }, rule.path)
+    // same-named rule in the other. `state: null` is the real payload: it is how
+    // the panel asks the host to drop the override and follow the file again.
+    void send({ action: 'setRuleState', key: rule.sourceKey, path: rule.path, state, scope: rule.scope }, rule.path)
   }, [send])
 
   const toggleSource = useCallback((group: SourceGroup, enabled: boolean) => {
@@ -1121,7 +1155,7 @@ export function useRules(route: string = RULES_ROUTE) {
     rules: payload.rules, sources: payload.sources, scannedAt: payload.scannedAt,
     scanDiagnostics: payload.diagnostics ?? [], truncated: payload.truncated === true,
     workspace: payload.workspace, entryLocation: payload.entryLocation,
-    state, retry, refresh, refreshing, setPayload, pending, error, toggleRule, toggleSource,
+    state, retry, refresh, refreshing, setPayload, pending, error, setRuleState, toggleSource,
     selectedWorkspace: workspacePath, selectWorkspace, setEntryLocation,
   }
 }
@@ -1155,7 +1189,7 @@ export function register(ctx: Context, t: (key: string) => string): () => void {
   const panel = () => {
     const {
       rules, sources, workspace, scannedAt, state, retry, refresh, refreshing, pending, error,
-      toggleRule, toggleSource, selectedWorkspace, selectWorkspace, scanDiagnostics, truncated,
+      setRuleState, toggleSource, selectedWorkspace, selectWorkspace, scanDiagnostics, truncated,
       entryLocation, setEntryLocation,
     } = useRules()
     return (
@@ -1174,7 +1208,7 @@ export function register(ctx: Context, t: (key: string) => string): () => void {
         onRefresh={refresh}
         scanDiagnostics={scanDiagnostics}
         truncated={truncated}
-        onToggleRule={toggleRule}
+        onSetRuleState={setRuleState}
         onToggleSource={toggleSource}
         pending={pending}
         error={error}
@@ -1351,7 +1385,17 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
   'scanDiagnostics': '{n} scan problem(s), which belong to no single rule:',
   'tierEmpty': 'No rule of this catalog is in this scope.',
   'switchSource': 'Turn {name} rules on or off (writes state.json only)',
-  'switchRule': 'Turn {name} on or off in {scope} (writes state.json only)',
+  // The four-state control's accessible name. The wording no longer says "on or
+  // off": the choice is which of four states the rule is in, and only one of
+  // them is "off".
+  'switchRule': "Choose {name}'s state in {scope} (writes state.json only)",
+  'state.follow': 'Follow file ({type})',
+  'state.always': 'Always',
+  'state.requested': 'On demand',
+  'state.off': 'Disabled',
+  'state.reset': 'Reset',
+  'state.fileSays': 'the file says {type}',
+  'stateResetLabel': "Reset {name} in {scope} to the file's own state",
     'filter.source': 'Source',
     'filter.allSources': 'All sources ({n})',
     'filter.diagnostics': 'Rules with diagnostics ({n})',
@@ -1405,7 +1449,7 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'tab.off': 'Disabled ({n})',
     'groupCount': '{total} rules',
     'toggleSource': 'Turn this source on or off (writes state.json only)',
-    'toggleRule': 'Turn this rule on or off (writes state.json only)',
+    'toggleRule': "Change this rule's state (writes state.json only)",
     'tokenNote': 'Always-on rules keep their whole text in the prompt; on-demand rules keep only their description line, and the body loads when the model asks; manual rules are never injected at all.',
     'noMatch': 'No rule matches the current filters.',
     'writeFailed': 'Could not save: {message}',
@@ -1461,7 +1505,15 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
   'scanDiagnostics': '扫描发现 {n} 个问题，它们不属于任何单条规则：',
   'tierEmpty': '本档位没有规则。',
   'switchSource': '开关 {name} 来源的规则（只写 state.json）',
-  'switchRule': '开关 {name}（{scope}，只写 state.json）',
+  // 四态控件的可访问名称：不再是「开关」，而是四选一。
+  'switchRule': '选择 {name} 在{scope}的状态（只写 state.json）',
+  'state.follow': '跟随文件（{type}）',
+  'state.always': '常驻',
+  'state.requested': '按需',
+  'state.off': '停用',
+  'state.reset': '还原',
+  'state.fileSays': '文件里是 {type}',
+  'stateResetLabel': '把 {name}（{scope}）还原为文件里的状态',
     'filter.source': '来源',
     'filter.allSources': '全部来源（{n}）',
     'filter.diagnostics': '有诊断的规则（{n}）',
@@ -1512,7 +1564,7 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'tab.off': '已停用（{n}）',
     'groupCount': '{total} 条',
     'toggleSource': '开关该来源（只写 state.json）',
-    'toggleRule': '开关该规则（只写 state.json）',
+    'toggleRule': '改变该规则的状态（只写 state.json）',
     'tokenNote': '全文常驻类的规则正文整体进入提示词；按需加载类只有描述一行常驻，正文在模型调用时才加载；不注入类从不进入提示词。',
     'noMatch': '当前筛选条件下没有匹配的规则。',
     'writeFailed': '保存失败：{message}',

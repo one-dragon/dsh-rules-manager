@@ -17,7 +17,7 @@ import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { RuleItem, RulesPanel, TokenBreakdown, register, resolveText, useRules, TEXT } from '../src/client/index.tsx'
-import { groupBySource, optimistic } from '../src/client/group.ts'
+import { format, groupBySource, optimistic } from '../src/client/group.ts'
 import { installPanelStyles } from '../src/client/styles.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { RuleDiagnosticRow, RuleRow, RuleSourceRow, RulesPayload } from '../src/panel.ts'
@@ -270,7 +270,7 @@ const panelProps = (over: Partial<PanelProps> = {}): PanelProps => ({
   workspace: { path: '/p', source: 'last-scan' },
   state: 'ready',
   onRetry: NOOP,
-  onToggleRule: NOOP,
+  onSetRuleState: NOOP,
   onToggleSource: NOOP,
   pending: [],
   error: null,
@@ -282,7 +282,7 @@ const panelProps = (over: Partial<PanelProps> = {}): PanelProps => ({
 const renderPanel = (over: Partial<PanelProps> = {}): PanelView => {
   const writes: unknown[] = []
   const props = panelProps({
-    onToggleRule: (row: RuleRow, enabled: boolean) => { writes.push(['rule', row.path, enabled]) },
+    onSetRuleState: (row: RuleRow, state: RuleRow['override']) => { writes.push(['rule', row.path, state]) },
     onToggleSource: (group: { key: string }, enabled: boolean) => { writes.push(['source', group.key, enabled]) },
     ...over,
   })
@@ -631,7 +631,7 @@ describe('the rule row', () => {
     rule: rule(),
     t,
     busy: false,
-    onToggle: NOOP,
+    onSetState: NOOP,
     ...over,
   })
 
@@ -673,15 +673,66 @@ describe('the rule row', () => {
     expect(find(renderComponent(RuleItem, row()).element, byClass('dshrm-desc'))?.props['children']).toBe('d')
   })
 
-  it('sends the switch value up and refuses to move where the rule cannot', () => {
-    const seen: unknown[] = []
-    const view = renderComponent(RuleItem, row({ onToggle: (target: RuleRow, enabled: boolean) => { seen.push([target.path, enabled]) } }))
-    fireCheck(find(view.element, (element) => element.props['role'] === 'switch') as TreeNode, false)
-    expect(seen).toEqual([['/p/codebuddy/a.mdc', false]])
+  const stateSelect = (props: RowProps): TreeNode | undefined =>
+    find(renderComponent(RuleItem, props).element, byClass('dshrm-state-select'))
 
-    expect(find(renderComponent(RuleItem, row({ busy: true })).element, (element) => element.props['role'] === 'switch')?.props['disabled']).toBe(true)
-    expect(find(renderComponent(RuleItem, row({ rule: rule({ disabledBy: 'source' }) })).element, (element) => element.props['role'] === 'switch')?.props['disabled']).toBe(true)
-    expect(find(renderComponent(RuleItem, row({ rule: rule({ active: false, enabled: false, disabledBy: 'state' }) })).element, (element) => element.props['role'] === 'switch')?.props['disabled']).toBe(false)
+  it('sends the chosen state up from the control, one value per option', () => {
+    // The four options are the whole contract with the writer: three real
+    // overrides plus "follow", which clears the pin by sending a null state.
+    const seen: Array<[string, RuleRow['override']]> = []
+    const view = renderComponent(RuleItem, row({
+      onSetState: (target: RuleRow, state: RuleRow['override']) => { seen.push([target.path, state]) },
+    }))
+    const select = find(view.element, byClass('dshrm-state-select')) as TreeNode
+    for (const value of ['always', 'requested', 'off', 'follow']) fireChange(select, value)
+    expect(seen).toEqual([
+      ['/p/codebuddy/a.mdc', 'always'],
+      ['/p/codebuddy/a.mdc', 'requested'],
+      ['/p/codebuddy/a.mdc', 'off'],
+      ['/p/codebuddy/a.mdc', null],
+    ])
+    // The accessible name carries the rule and its tier: the same rule name can
+    // exist in both tiers, and "a" twice over is the ambiguity that removes.
+    expect(select.props['aria-label']).toBe(format(TEXT.zh['switchRule']!, { name: 'a', scope: TEXT.zh['scope.project']! }))
+  })
+
+  it('greys the control out only where the write cannot land', () => {
+    expect(stateSelect(row({ busy: true }))?.props['disabled']).toBe(true)
+    expect(stateSelect(row({ rule: rule({ disabledBy: 'source' }) }))?.props['disabled']).toBe(true)
+    // A file-disabled rule is exactly what a pin exists to beat, and an existing
+    // pin is no reason to freeze the control either.
+    expect(stateSelect(row({ rule: rule({ enabled: false, active: false, disabledBy: 'frontmatter' }) }))?.props['disabled']).toBe(false)
+    expect(stateSelect(row({ rule: rule({ override: 'off', effective: 'off', active: false, disabledBy: 'state' }) }))?.props['disabled']).toBe(false)
+  })
+
+  it('offers Reset only under a pin, and sends a null state to clear it', () => {
+    // Reset means "follow the file again": a null state deletes the pin in
+    // state.json, so the row must not send a fourth override value instead.
+    const seen: Array<[string, RuleRow['override']]> = []
+    const pinned = row({
+      rule: rule({ override: 'always', effective: 'always' }),
+      onSetState: (target: RuleRow, state: RuleRow['override']) => { seen.push([target.path, state]) },
+    })
+    const reset = find(renderComponent(RuleItem, pinned).element, byClass('dshrm-reset'))
+    expect(reset?.props['children']).toBe(TEXT.zh['state.reset'])
+    fireClick(reset as TreeNode)
+    expect(seen).toEqual([['/p/codebuddy/a.mdc', null]])
+
+    expect(find(renderComponent(RuleItem, row()).element, byClass('dshrm-reset'))).toBeUndefined()
+  })
+
+  it("shows what the file declares while a pin or a source switch hides it", () => {
+    const says = (type: RuleRow['type']) => format(TEXT.zh['state.fileSays']!, { type: TEXT.zh['type.' + type]! })
+    const pinned = renderComponent(RuleItem, row({
+      rule: rule({ type: 'manual', override: 'off', effective: 'off', active: false, disabledBy: 'state' }),
+    }))
+    expect(find(pinned.element, byClass('dshrm-file-says'))?.props['children']).toBe(says('manual'))
+    // Source-off keeps the pin readable instead of hiding what the row means.
+    const sourceOff = renderComponent(RuleItem, row({
+      rule: rule({ type: 'requested', override: 'always', effective: 'always', active: false, disabledBy: 'source' }),
+    }))
+    expect(find(sourceOff.element, byClass('dshrm-file-says'))?.props['children']).toBe(says('requested'))
+    expect(find(renderComponent(RuleItem, row()).element, byClass('dshrm-file-says'))).toBeUndefined()
   })
 })
 
@@ -892,7 +943,7 @@ describe('register: slots, icon and labels', () => {
     expect(props['workspace']).toEqual({ path: null, source: 'none' })
     expect(props['onRetry']).toBeTypeOf('function')
     expect(props['onRefresh']).toBeTypeOf('function')
-    expect(props['onToggleRule']).toBeTypeOf('function')
+    expect(props['onSetRuleState']).toBeTypeOf('function')
     expect(props['onToggleSource']).toBeTypeOf('function')
     expect(props['onSelectWorkspace']).toBeTypeOf('function')
   })
@@ -1037,13 +1088,13 @@ describe('useRules: reads, refresh and writes', () => {
     expect(urls.at(-1)).toContain('workspace=%2Fq')
   })
 
-  it('flips a rule as soon as the switch moves, then keeps the host answer', async () => {
+  it('pins a rule as soon as the control moves, then keeps the host answer', async () => {
     let post: unknown = undefined
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }): Promise<unknown> => {
       urls.push(String(url))
       if (init?.method === 'POST') {
         post = JSON.parse(String(init.body))
-        return { ok: true, status: 200, json: async () => catalog({ rules: [rule({ active: false, enabled: true, disabledBy: 'state' })] }) }
+        return { ok: true, status: 200, json: async () => catalog({ rules: [rule({ override: 'off', effective: 'off', active: false, enabled: true, disabledBy: 'state' })] }) }
       }
       return { ok: true, status: 200, json: async () => catalog() }
     })
@@ -1055,14 +1106,14 @@ describe('useRules: reads, refresh and writes', () => {
     state.hook().setPayload(catalog())
     state.render()
 
-    state.hook().toggleRule(rule(), false)
+    state.hook().setRuleState(rule(), 'off')
     state.render()
     expect(state.hook().pending).toEqual(['/p/codebuddy/a.mdc'])
     expect(state.hook().rules[0]?.active).toBe(false)
 
     await settle()
     state.render()
-    expect(post).toEqual({ action: 'setRule', key: 'codebuddy', path: '/p/codebuddy/a.mdc', enabled: false, scope: 'project' })
+    expect(post).toEqual({ action: 'setRuleState', key: 'codebuddy', path: '/p/codebuddy/a.mdc', state: 'off', scope: 'project' })
     expect(state.hook().pending).toEqual([])
     expect(state.hook().error).toBeNull()
     expect(state.hook().rules[0]?.disabledBy).toBe('state')
@@ -1172,7 +1223,7 @@ describe('useRules: reads, refresh and writes', () => {
     state.render()
     cleanups[1]?.()
 
-    state.hook().toggleRule(rule(), false)
+    state.hook().setRuleState(rule(), 'off')
     state.render()
     await settle()
     state.render()
@@ -1211,7 +1262,7 @@ describe('useRules: reads, refresh and writes', () => {
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string }): Promise<unknown> => {
       urls.push(String(url))
       if (init?.method === 'POST') {
-        return { ok: true, status: 200, json: async () => catalog({ rules: [rule({ active: false, enabled: true, disabledBy: 'state' })] }) }
+        return { ok: true, status: 200, json: async () => catalog({ rules: [rule({ override: 'off', effective: 'off', active: false, enabled: true, disabledBy: 'state' })] }) }
       }
       return { ok: true, status: 200, json: async () => catalog() }
     })
@@ -1224,7 +1275,7 @@ describe('useRules: reads, refresh and writes', () => {
     state.render()
     cleanups[1]?.()
 
-    state.hook().toggleRule(rule(), false)
+    state.hook().setRuleState(rule(), 'off')
     state.render()
     expect(state.hook().rules[0]?.active).toBe(false)
     await settle()
@@ -1250,7 +1301,7 @@ describe('useRules: reads, refresh and writes', () => {
     state.hook().setPayload(catalog())
     state.render()
 
-    state.hook().toggleRule(rule(), false)
+    state.hook().setRuleState(rule(), 'off')
     state.render()
     expect(state.hook().rules[0]?.active).toBe(false)
 

@@ -647,7 +647,9 @@ console.log('\n════ 6e. 面板界面（task-12 的回归）════'
   check('[文本检查] 注册状态页签（含已停用）', /statusTabs/.test(client) && /'tab\.off'/.test(client))
   check('[文本检查] 来源分组渲染真实路径', /group\.path/.test(client) && /dshrm-group-path/.test(client))
   check('[文本检查] 按开销排序后分组', /groupBySource\(sortByCost\(/.test(client))
-  check('[文本检查] 行级开关调用 setRule', /action: 'setRule'/.test(client))
+  // The row control writes an override now; the host still accepts the old
+  // setRule action, but nothing in the client may send it.
+  check('[文本检查] 行级开关调用 setRuleState', /action: 'setRuleState'/.test(client))
   check('[文本检查] 来源级开关调用 setSource', /action: 'setSource'/.test(client))
   check('[文本检查] 写入失败回滚到已确认载荷', /setPayload\(before\)/.test(client))
   // Precise: the *rendered* list must come from every grouped rule, and the

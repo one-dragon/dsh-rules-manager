@@ -96,6 +96,10 @@ interface FixtureRule {
   path: string; name: string; type: string; description: string
   descriptionTokens: number; bodyTokens: number; bodyLength: number
   enabled: boolean; active: boolean; disabledBy: string | null
+  // 面板每一行都从宿主拿到这两个字段：override 是 state.json 里的显式覆盖，
+  // effective 是它生效后的类型（没有覆盖时等于文件自己的 type）。
+  override: 'always' | 'requested' | 'off' | null
+  effective: 'always' | 'requested' | 'manual' | 'off'
   sourceKey: string; sourceLabel: string; scope: string; family: string
   patterns: string[]; attached: boolean; diagnostics: unknown[]
 }
@@ -110,6 +114,8 @@ function rule(over: Partial<FixtureRule> & { path: string; name: string; sourceK
     enabled: true,
     active: true,
     disabledBy: null,
+    override: null,
+    effective: 'always',
     family: over.sourceKey,
     patterns: [],
     attached: false,
@@ -123,18 +129,18 @@ const FIXTURE_RULES: readonly FixtureRule[] = [
   rule({ path: 'repo/.codebuddy/alpha.md', name: 'alpha', sourceKey: 'codebuddy', sourceLabel: 'CodeBuddy', scope: 'project',
     type: 'always', description: 'Project conventions that load on every request.', patterns: ['**/*.ts'] }),
   rule({ path: 'repo/.cursor/rules/beta.mdc', name: 'beta', sourceKey: 'cursor', sourceLabel: 'Cursor', scope: 'project',
-    type: 'requested', attached: true, description: 'Frontend conventions, loaded when a matching file is touched.',
+    type: 'requested', effective: 'requested', attached: true, description: 'Frontend conventions, loaded when a matching file is touched.',
     diagnostics: [{ code: 'trigger.unknown', detail: 'globs: [**/*.tsx]', line: 3, kind: 'rule', path: 'repo/.cursor/rules/beta.mdc' }] }),
   rule({ path: 'repo/CLAUDE.md', name: 'gamma', sourceKey: 'claude', sourceLabel: 'Claude Code', scope: 'project',
-    type: 'manual', description: 'Never injected; a person asks for it by name.' }),
+    type: 'manual', effective: 'manual', description: 'Never injected; a person asks for it by name.' }),
   rule({ path: 'repo/.trae/rules/delta.md', name: 'delta', sourceKey: 'trae', sourceLabel: 'Trae', scope: 'project',
-    enabled: false, active: false, disabledBy: 'frontmatter', description: 'Switched off in the file itself.' }),
+    enabled: false, active: false, disabledBy: 'frontmatter', effective: 'always', description: 'Switched off in the file itself.' }),
   rule({ path: 'repo/.qoder/rules/epsilon.md', name: 'epsilon', sourceKey: 'qoder', sourceLabel: 'Qoder', scope: 'project',
-    type: 'requested', active: false, disabledBy: 'source', description: 'Its whole source directory is switched off.' }),
+    type: 'requested', effective: 'requested', active: false, disabledBy: 'source', description: 'Its whole source directory is switched off.' }),
   rule({ path: 'home/.claude/eta.md', name: 'eta', sourceKey: 'claude', sourceLabel: 'Claude Code', scope: 'user',
     type: 'always', description: 'Global rules that load on every request.' }),
   rule({ path: 'home/.codebuddy/zeta.md', name: 'zeta', sourceKey: 'codebuddy', sourceLabel: 'CodeBuddy', scope: 'user',
-    type: 'requested', enabled: false, active: false, disabledBy: 'frontmatter', description: 'Global rule switched off in the file.' }),
+    type: 'requested', effective: 'requested', enabled: false, active: false, disabledBy: 'frontmatter', description: 'Global rule switched off in the file.' }),
 ]
 
 const FIXTURE_SOURCES = [
@@ -176,6 +182,22 @@ function applyAction(document: Record<string, unknown>, action: Record<string, u
     }
     return next as unknown as Record<string, unknown>
   }
+  if (action.action === 'setRuleState') {
+    for (const item of next.rules) {
+      if (item.sourceKey !== action.key || item.path !== action.path || !scopeMatches(item.scope)) continue
+      const override = action.state === undefined ? null : action.state as FixtureRule['override']
+      // state 是显式覆盖，null 表示还原成跟随文件。这里按宿主的优先级回算
+      // effective / disabledBy：来源关闭压过覆盖，覆盖压过文件自己的开关。
+      const entry = next.sources.find((candidate) => candidate.key === item.sourceKey && scopeMatches(candidate.scope))
+      const sourceOn = entry === undefined ? true : entry.enabled === true
+      const enabled = override === null ? item.enabled === true : override !== 'off'
+      item.override = override
+      item.effective = override === null ? item.type : override === 'off' ? 'off' : override
+      item.disabledBy = !sourceOn ? 'source' : override === 'off' ? 'state' : enabled ? null : 'frontmatter'
+      item.active = item.disabledBy === null
+    }
+    return next as unknown as Record<string, unknown>
+  }
   for (const item of next.rules) {
     if (item.sourceKey !== action.key || item.path !== action.path || !scopeMatches(item.scope)) continue
     item.active = action.enabled === true
@@ -189,7 +211,7 @@ function applyAction(document: Record<string, unknown>, action: Record<string, u
 interface ReportedPost { url?: string; body?: string }
 interface ReportMeta {
   ua?: string; requires?: string[]; specId?: string; injected?: string[]
-  registered?: string[]; secondRender?: string; disposer?: string; entryLocation?: string
+  registered?: string[]; secondRender?: string; disposer?: string; entryLocation?: string; etaValue?: string
 }
 interface Reported { snapshots?: string[]; posts?: ReportedPost[]; errors?: string[]; meta?: ReportMeta }
 
@@ -488,7 +510,21 @@ async function main(): Promise<void> {
     check('the scope tab click changed the markup', first !== second && second.length > 0)
     check('snapshot 2 shows the user tier and drops the project rows',
       second.includes('data-rule="home/.claude/eta.md"') && !second.includes('data-rule="repo/.codebuddy/alpha.md"'), 'user tier')
-    check('snapshot 3 differs from snapshot 2 after the switch click', third !== second && third.length > 0)
+    check('snapshot 3 differs from snapshot 2 after the state control moved', third !== second && third.length > 0)
+    check('snapshot 1 renders the four-state control on every project rule',
+      (first.match(/dshrm-state-select/g) ?? []).length === 5, String((first.match(/dshrm-state-select/g) ?? []).length))
+    // 需求：来源被关闭时控件置灰，但「文件里是 X」仍然可见，不能把状态藏起来。
+    const epsilonRow = first.slice(first.indexOf('data-rule="repo/.qoder/rules/epsilon.md"'))
+    check('the switched-off source greys its control out without hiding the file type',
+      epsilonRow.includes('dshrm-state-select') && epsilonRow.includes('disabled=""') && epsilonRow.includes('dshrm-file-says'),
+      'epsilon row')
+    // 序列化出来的 innerHTML 里没有 selected 属性（React 把选中态写在 select 的
+    // value 属性上），所以控件的当前值由 harness 直接读出来回报。
+    const etaRow = third.slice(third.indexOf('data-rule="home/.claude/eta.md"'))
+    check('snapshot 3 shows the pin on the eta row and offers Reset',
+      etaRow.includes('dshrm-state-select') && etaRow.includes('dshrm-reset') && etaRow.includes('dshrm-file-says'),
+      'eta pin')
+    check('the control itself reads back the state it was moved to', meta.etaValue === 'off', String(meta.etaValue))
     check('the eta row is off in snapshot 3',
       third.includes('dshrm-row dshrm-off" data-rule="home/.claude/eta.md"'), 'eta row')
     // The switch is the first write on this page; the location control adds two
@@ -500,7 +536,7 @@ async function main(): Promise<void> {
     }
     // Every write on this page - the switch, then the two location clicks - goes
     // to the catalog route. Nothing else writes at all.
-    check('the switch sent exactly one write request, and the location control two',
+    check('the state control sent exactly one write request, and the location control two',
       posts.length === 3, String(posts.length))
     check('every write request targets the rules route',
       posts.every((post) => typeof post.url === 'string' && post.url.includes('/api/rules-manager/rules.json')),
@@ -513,9 +549,9 @@ async function main(): Promise<void> {
     check('the location control writes the location it pressed, and only that',
       locationChange.action === 'setEntry' && locationChange.location === 'sidebar'
       && locationChange.key === undefined && locationChange.path === undefined, String(locationPost?.body))
-    check('the write request is the setRule action of the clicked row',
-      action.action === 'setRule' && action.key === 'claude' && action.path === 'home/.claude/eta.md'
-      && action.enabled === false && action.scope === 'user',
+    check('the write request is the setRuleState action of the clicked row',
+      action.action === 'setRuleState' && action.key === 'claude' && action.path === 'home/.claude/eta.md'
+      && action.state === 'off' && action.scope === 'user',
       String(togglePost?.body))
     check('two simultaneous renders of the same panel are byte identical',
       typeof meta.secondRender === 'string' && meta.secondRender === first && first.length > 0,

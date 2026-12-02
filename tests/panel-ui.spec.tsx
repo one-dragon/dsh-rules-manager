@@ -78,7 +78,7 @@ const render = (
       workspace={{ path: '/p', source: 'last-scan' }}
       state={over.state ?? 'ready'}
       onRetry={NOOP}
-      onToggleRule={NOOP}
+      onSetRuleState={NOOP}
       onToggleSource={NOOP}
       pending={[]}
       error={over.error ?? null}
@@ -116,10 +116,14 @@ describe('the scan findings above the cards', () => {
 })
 
 describe('statusOf — the four buckets', () => {
-  it('maps an active rule to its declared type', () => {
+  it('maps an active rule to the state in force, a pin included', () => {
     expect(statusOf(rule({ type: 'always' }))).toBe('always')
-    expect(statusOf(rule({ type: 'requested' }))).toBe('requested')
-    expect(statusOf(rule({ type: 'manual' }))).toBe('manual')
+    expect(statusOf(rule({ type: 'requested', effective: 'requested' }))).toBe('requested')
+    expect(statusOf(rule({ type: 'manual', effective: 'manual' }))).toBe('manual')
+    // A pin changes the bucket. An on-demand file pinned to always is resident,
+    // so counting it under 按需加载 would contradict the row's own note and the
+    // tokens the stat bar adds up.
+    expect(statusOf(rule({ type: 'requested', override: 'always', effective: 'always' }))).toBe('always')
   })
 
   it('maps any inactive rule to the off bucket', () => {
@@ -249,8 +253,8 @@ describe('applyTabs — scope and status', () => {
 describe('scope-aware counts', () => {
   const rows = [
     rule({ name: 'p1', scope: 'project', path: '/p/p1', type: 'always' }),
-    rule({ name: 'p2', scope: 'project', path: '/p/p2', type: 'requested', descriptionTokens: 7, bodyTokens: 70 }),
-    rule({ name: 'u1', scope: 'user', sourceKey: 'cursor', path: '/u/u1', type: 'manual', bodyTokens: 30 }),
+    rule({ name: 'p2', scope: 'project', path: '/p/p2', type: 'requested', effective: 'requested', descriptionTokens: 7, bodyTokens: 70 }),
+    rule({ name: 'u1', scope: 'user', sourceKey: 'cursor', path: '/u/u1', type: 'manual', effective: 'manual', bodyTokens: 30 }),
   ]
 
   it('narrows by scope, leaving the status axis alone', () => {
@@ -404,21 +408,24 @@ describe('explanations', () => {
 
   it('explains the cost model per state', () => {
     expect(noteKeyOf(rule({ type: 'always' }))).toBe('note.always')
-    expect(noteKeyOf(rule({ type: 'requested' }))).toBe('note.requested')
-    expect(noteKeyOf(rule({ type: 'manual' }))).toBe('note.manual')
+    expect(noteKeyOf(rule({ type: 'requested', effective: 'requested' }))).toBe('note.requested')
+    expect(noteKeyOf(rule({ type: 'manual', effective: 'manual' }))).toBe('note.manual')
+    // The note explains what is in force, not what the file asked for: a pin to
+    // always has to read as resident or the row contradicts itself.
+    expect(noteKeyOf(rule({ type: 'requested', override: 'always', effective: 'always' }))).toBe('note.always')
     expect(noteKeyOf(rule({ active: false, disabledBy: 'state' }))).toBe('note.off')
   })
 
   it('explains why an on-demand rule is resident anyway', () => {
     // The file still says "on demand"; without this note the row would read as
     // a contradiction — an on-demand rule that is already in the prompt.
-    expect(noteKeyOf(rule({ type: 'requested', attached: true }))).toBe('note.attached')
+    expect(noteKeyOf(rule({ type: 'requested', effective: 'requested', attached: true }))).toBe('note.attached')
   })
 
   it('keeps the switched-off note for an attached rule that is disabled', () => {
     // Being attached cannot resurrect a rule the source or the user switched
     // off: render.ts drops those, so the row must not claim they are resident.
-    expect(noteKeyOf(rule({ type: 'requested', attached: true, active: false, disabledBy: 'state' })))
+    expect(noteKeyOf(rule({ type: 'requested', effective: 'off', attached: true, active: false, disabledBy: 'state' })))
       .toBe('note.off')
   })
 
@@ -523,7 +530,7 @@ describe('rendered panel', () => {
   })
 
   it('renders a normal rule with its resident cost and note', () => {
-    const html = render([rule({ type: 'requested', descriptionTokens: 7, bodyTokens: 70 })])
+    const html = render([rule({ type: 'requested', effective: 'requested', descriptionTokens: 7, bodyTokens: 70 })])
     // The row prints what its catalog line costs: path plus description.
     expect(html).toContain('≈12 token')
     expect(html).toContain(TEXT.zh['note.requested']!)
@@ -531,7 +538,7 @@ describe('rendered panel', () => {
   })
 
   it('marks an attached rule resident without relabelling the file', () => {
-    const html = render([rule({ type: 'requested', attached: true, descriptionTokens: 7, bodyTokens: 70 })])
+    const html = render([rule({ type: 'requested', effective: 'requested', attached: true, descriptionTokens: 7, bodyTokens: 70 })])
     // The tag keeps naming the file's own state, and only the badge colour and
     // the note say why the body is in this request anyway.
     expect(html).toContain('按需加载')
@@ -570,8 +577,60 @@ describe('rendered panel', () => {
 
 describe('the rule row', () => {
   const html = (rule: RuleRow, busy = false) => renderToStaticMarkup(
-    <ul><RuleItem rule={rule} t={t} busy={busy} onToggle={NOOP} /></ul>,
+    <ul><RuleItem rule={rule} t={t} busy={busy} onSetState={NOOP} /></ul>,
   )
+
+  /** The row's own select tag, so a `disabled` assertion cannot match another control. */
+  const selectTag = (out: string): string => out.match(/<select[^>]*dshrm-state-select[^>]*>/)?.[0] ?? ''
+
+  /** The Reset button's tag, for the same reason. */
+  const resetTag = (out: string): string => out.match(/<button[^>]*dshrm-reset[^>]*>/)?.[0] ?? ''
+
+  it("offers the four states and names the file's own state on the follow option", () => {
+    // The follow option has to say what following means for this file: "Follow
+    // file" alone would leave the user guessing which type is in force.
+    const out = html(rule({ type: 'requested' }))
+    expect(out).toContain(format(TEXT.zh['state.follow']!, { type: TEXT.zh['type.requested']! }))
+    expect(out).toContain(TEXT.zh['state.always']!)
+    expect(out).toContain(TEXT.zh['state.requested']!)
+    expect(out).toContain(TEXT.zh['state.off']!)
+    // The current choice is the one rendered as selected.
+    expect(out).toContain('value="follow" selected')
+    expect(selectTag(out)).toContain('aria-label="' + format(TEXT.zh['switchRule']!, { name: 'a', scope: TEXT.zh['scope.project']! }) + '"')
+  })
+
+  it("keeps the override and the file's own state visible while the source is off", () => {
+    // Greying out must not hide the meaning: the user has to read what is pinned
+    // and what the file would do once the source comes back.
+    const out = html(rule({ type: 'requested', override: 'always', effective: 'always', active: false, disabledBy: 'source' }))
+    expect(selectTag(out)).toContain('disabled')
+    expect(out).toContain('value="always" selected')
+    expect(out).toContain(format(TEXT.zh['state.fileSays']!, { type: TEXT.zh['type.requested']! }))
+    expect(out).toContain(TEXT.zh['state.reset']!)
+    expect(resetTag(out)).toContain('disabled')
+  })
+
+  it("shows the file's state and a Reset as soon as a pin exists", () => {
+    const pinned = html(rule({ type: 'manual', override: 'off', effective: 'off', active: false, disabledBy: 'state' }))
+    expect(pinned).toContain('value="off" selected')
+    expect(pinned).toContain(TEXT.zh['state.reset']!)
+    expect(pinned).toContain(format(TEXT.zh['state.fileSays']!, { type: TEXT.zh['type.manual']! }))
+    expect(resetTag(pinned)).not.toContain('disabled')
+
+    // Nothing to restore on a row that already follows its file: no button and
+    // no "the file says" note, because the select's own label already says it.
+    const following = html(rule())
+    expect(following).not.toContain('dshrm-reset')
+    expect(following).not.toContain('dshrm-file-says')
+  })
+
+  it('keeps the control live for a rule the file disables', () => {
+    // `enabled: false` in the frontmatter is the case a pin exists to beat, so
+    // the select stays usable; only source-off and an in-flight write grey it.
+    expect(selectTag(html(rule({ type: 'always', enabled: false, active: false, disabledBy: 'frontmatter' })))).not.toContain('disabled')
+    expect(selectTag(html(rule(), true))).toContain('disabled')
+    expect(resetTag(html(rule({ override: 'always', effective: 'always' }), true))).toContain('disabled')
+  })
 
   it('shows the name and the path as a tooltip', () => {
     const out = html(rule({ name: 'named', path: '/p/named.mdc' }))
@@ -638,14 +697,21 @@ describe('the rule row', () => {
     expect(out).not.toContain('位于')
   })
 
-  it('checks the switch only when the rule is active', () => {
-    expect(html(rule({ active: true }))).toContain('checked=""')
-    expect(html(rule({ active: false, disabledBy: 'state' }))).not.toContain('checked=""')
+  it('keeps the control live when only the file disabled the rule', () => {
+    // The file's own switch is a default, not a decision this panel may not
+    // touch: a pin to always outranks it, so the control must stay usable and
+    // the row must still say what the file declares.
+    const out = html(rule({ active: false, enabled: false, disabledBy: 'frontmatter' }))
+    expect(out).not.toContain('disabled=""')
+    // Nothing is hidden: the follow option keeps naming the file's own state,
+    // and the row note already says the file disabled it.
+    expect(out).toContain('value="follow" selected=""')
+    expect(out).toContain(format(TEXT.zh['state.follow']!, { type: TEXT.zh['type.always']! }))
   })
 
-  it('disables the switch when the file or the source owns the decision', () => {
-    // Flipping these from here would be a lie: neither is ours to change.
-    expect(html(rule({ active: false, enabled: false, disabledBy: 'frontmatter' }))).toContain('disabled=""')
+  it('greys the control out only where the write cannot land', () => {
+    // A source the user switched off is not ours to reopen, so the control is
+    // inert — but it still shows the pin and the file's own type.
     expect(html(rule({ active: false, disabledBy: 'source' }))).toContain('disabled=""')
     // A rule this panel turned off must stay switchable.
     expect(html(rule({ active: false, disabledBy: 'state' }))).not.toContain('disabled=""')
@@ -667,7 +733,7 @@ describe('the entry location control', () => {
         workspace={{ path: '/p', source: 'last-scan' }}
         state="ready"
         onRetry={NOOP}
-        onToggleRule={NOOP}
+        onSetRuleState={NOOP}
         onToggleSource={NOOP}
         pending={[]}
         error={null}
@@ -718,7 +784,7 @@ describe('the header rows', () => {
         workspace={{ path: '/p', source: 'last-scan' }}
         state="ready"
         onRetry={NOOP}
-        onToggleRule={NOOP}
+        onSetRuleState={NOOP}
         onToggleSource={NOOP}
         pending={[]}
         error={null}
@@ -852,7 +918,7 @@ describe('optimistic update', () => {
 })
 
 describe('toggle wiring', () => {
-  it('sends setRule with the rule path when a row is switched', async () => {
+  it('sends the four-state action with the rule path when a row is changed', async () => {
     // Exercises the same action shape the host validates at the route.
     const calls: unknown[] = []
     const doFetch = vi.fn(async (_url: string, init: { body?: string }) => {
@@ -860,8 +926,8 @@ describe('toggle wiring', () => {
       return { ok: true, status: 200, json: async () => ({ rules: [], sources: [], scannedAt: 0, workspace: { path: null, source: 'none' } }) }
     })
     const { postAction } = await import('../src/client/index.tsx')
-    await postAction({ action: 'setRule', key: 'codebuddy', path: '/p/a.mdc', enabled: false }, '/x', doFetch as never)
-    expect(calls[0]).toEqual({ action: 'setRule', key: 'codebuddy', path: '/p/a.mdc', enabled: false })
+    await postAction({ action: 'setRuleState', key: 'codebuddy', path: '/p/a.mdc', state: 'off' }, '/x', doFetch as never)
+    expect(calls[0]).toEqual({ action: 'setRuleState', key: 'codebuddy', path: '/p/a.mdc', state: 'off' })
   })
 
   it('rejects a failed write so the caller can roll back', async () => {
@@ -875,7 +941,7 @@ describe('toggle wiring', () => {
 describe('hook wiring', () => {
   /**
    * The hook is rendered with `react-dom/server`: render runs, effects do not.
-   * That is enough here — the first render captures `toggleRule`/`toggleSource`,
+   * That is enough here — the first render captures `setRuleState`/`toggleSource`,
    * which are then called directly, so the body each one puts on the wire is
    * asserted without a DOM or a test renderer.
    */
@@ -896,16 +962,19 @@ describe('hook wiring', () => {
     return { seen, restore: () => { globalThis.fetch = previous }, holder }
   }
 
-  it('carries the tier of each row into the write', async () => {
+  it('carries the tier of each row into the write, and clears a pin on reset', async () => {
     const { seen, restore, holder } = capture()
     try {
       const groups = groupBySource([rule({ path: '/p/u.mdc', scope: 'user' })], [source({ scope: 'user' })])
       const group = groups[0]
-      holder.hook?.toggleRule(rule({ path: '/p/u.mdc', scope: 'user' }), false)
+      holder.hook?.setRuleState(rule({ path: '/p/u.mdc', scope: 'user' }), 'off')
       if (group) holder.hook?.toggleSource(group, false)
+      // Reset sends a null state: that is how the host is told to delete the pin.
+      holder.hook?.setRuleState(rule({ path: '/p/u.mdc', scope: 'user' }), null)
       await new Promise((resolve) => setTimeout(resolve, 5))
-      expect(seen[0]).toEqual({ action: 'setRule', key: 'codebuddy', path: '/p/u.mdc', enabled: false, scope: 'user' })
+      expect(seen[0]).toEqual({ action: 'setRuleState', key: 'codebuddy', path: '/p/u.mdc', state: 'off', scope: 'user' })
       expect(seen[1]).toEqual({ action: 'setSource', key: 'codebuddy', enabled: false, scope: 'user' })
+      expect(seen[2]).toEqual({ action: 'setRuleState', key: 'codebuddy', path: '/p/u.mdc', state: null, scope: 'user' })
     } finally {
       restore()
     }
@@ -916,8 +985,8 @@ describe('redesigned layout', () => {
   const many = (): RuleRow[] => [
     rule({ name: 'a1', type: 'always', descriptionTokens: 10, bodyTokens: 100, path: '/p/a1' }),
     rule({ name: 'a2', type: 'always', descriptionTokens: 5, bodyTokens: 50, path: '/p/a2' }),
-    rule({ name: 'r1', type: 'requested', descriptionTokens: 7, path: '/p/r1' }),
-    rule({ name: 'm1', type: 'manual', bodyTokens: 3, path: '/p/m1' }),
+    rule({ name: 'r1', type: 'requested', effective: 'requested', descriptionTokens: 7, path: '/p/r1' }),
+    rule({ name: 'm1', type: 'manual', effective: 'manual', bodyTokens: 3, path: '/p/m1' }),
     rule({ name: 'off1', active: false, disabledBy: 'state', path: '/p/off1' }),
     rule({ name: 'fm1', enabled: false, active: false, disabledBy: 'frontmatter', path: '/p/fm1' }),
     rule({ name: 'diag1', diagnostics: [{ code: 'x', detail: 'd', kind: 'rule' }], path: '/p/diag1' }),
@@ -1079,10 +1148,11 @@ describe('redesigned layout', () => {
     }
   })
 
-  it('shows an iOS-style track for every switch', () => {
+  it('keeps the iOS-style track on the source switch alone', () => {
+    // Rule rows carry the four-state select instead, so the source head is the
+    // only switch left in the list.
     const html = render([rule()])
-    // One for the source, one for the rule.
-    expect((html.match(/dshrm-track/g) ?? []).length).toBe(2)
+    expect((html.match(/dshrm-track/g) ?? []).length).toBe(1)
   })
 
   it('renders the two-line description on a rule row', () => {
@@ -1106,7 +1176,7 @@ describe('redesigned layout', () => {
         onSelectWorkspace={NOOP}
         state="ready"
         onRetry={NOOP}
-        onToggleRule={NOOP}
+        onSetRuleState={NOOP}
         onToggleSource={NOOP}
         pending={[]}
         error={null}
@@ -1145,7 +1215,7 @@ describe('redesigned layout', () => {
         onRetry={NOOP}
         refreshing
         onRefresh={NOOP}
-        onToggleRule={NOOP}
+        onSetRuleState={NOOP}
         onToggleSource={NOOP}
         pending={[]}
         error={null}
@@ -1171,8 +1241,8 @@ describe('redesigned layout', () => {
         t={t}
         rules={[
           rule({ name: 'resident', type: 'always', descriptionTokens: 10, bodyTokens: 100, path: '/p/a' }),
-          rule({ name: 'ondemand', type: 'requested', descriptionTokens: 7, bodyTokens: 70, path: '/p/r' }),
-          rule({ name: 'manual', type: 'manual', bodyTokens: 3, bodyLength: 3, path: '/p/m' }),
+          rule({ name: 'ondemand', type: 'requested', effective: 'requested', descriptionTokens: 7, bodyTokens: 70, path: '/p/r' }),
+          rule({ name: 'manual', type: 'manual', effective: 'manual', bodyTokens: 3, bodyLength: 3, path: '/p/m' }),
           rule({ name: 'off', active: false, disabledBy: 'state', path: '/p/o' }),
         ]}
         diagnostics={[]}

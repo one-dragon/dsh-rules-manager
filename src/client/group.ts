@@ -23,12 +23,14 @@ export type StatusTab = 'all' | StatusKey
 /**
  * Which bucket a rule belongs in.
  *
- * Three states came from the file's own `type`; `'off'` is the fourth and is
- * decided by {@link RuleRow.active}, so a rule switched off from this panel
- * lands here rather than disappearing.
+ * The bucket follows {@link RuleRow.effective}, not the file's own `type`: a row
+ * overridden from this panel has to sort, count and colour under the state it is
+ * actually in. For a row nothing overrides the two values agree, so only the
+ * overridden rows move. `'off'` is the fourth bucket and comes from
+ * {@link RuleRow.active}, so a rule switched off here still has a row.
  */
 export function statusOf(rule: RuleRow): StatusKey {
-  return rule.active ? rule.type : 'off'
+  return rule.active ? rule.effective : 'off'
 }
 
 /**
@@ -351,14 +353,80 @@ export function noteKeyOf(rule: RuleRow): string {
   // its file state has not changed. Only why it is resident in *this* session
   // has, which is the one thing the row note exists to explain.
   if (rule.attached === true) return 'note.attached'
-  if (rule.type === 'always') return 'note.always'
-  if (rule.type === 'requested') return 'note.requested'
+  // The effective type, not the file's: an override can make a file-declared
+  // on-demand rule resident in full, and the note explains residency - exactly
+  // what the override changed. Without an override the two agree.
+  if (rule.effective === 'always') return 'note.always'
+  if (rule.effective === 'requested') return 'note.requested'
   return 'note.manual'
 }
 
 /** Scope match: an action that names no tier addresses every tier (legacy). */
 const sameScope = (scope: string | undefined, target: string): boolean =>
   scope === undefined || scope === target
+
+/** One row's resolved state, as the panel shows it. */
+export interface RuleOutcome {
+  readonly override: RuleRow['override']
+  readonly effective: RuleRow['effective']
+  readonly active: boolean
+  readonly disabledBy: RuleRow['disabledBy']
+}
+
+/**
+ * How a rule resolves under an override, mirroring the host's own resolution.
+ *
+ * The browser bundle cannot import `src/rule-state.ts`: that chain reaches
+ * `node:fs`, `node:os` and `node:path` through `src/state.ts`, and the browser
+ * lane asserts the bundle requires nothing but React. `tests/gaps.spec.ts`
+ * therefore pins this function to the host's real `applyOverride` for every
+ * override x file-state combination, so the two cannot drift apart unnoticed.
+ *
+ * Source-off is checked first because it outranks every override. A rule with no
+ * override keeps the file's own answer, which is why a file declaring
+ * `enabled: false` lands on `'frontmatter'` rather than `'state'`.
+ */
+export function outcomeOf(
+  file: { readonly type: RuleRow['type']; readonly enabled: boolean },
+  override: RuleRow['override'],
+  sourceOn: boolean,
+): RuleOutcome {
+  const effective: RuleRow['effective'] =
+    override === null ? file.type : override === 'off' ? 'off' : override
+  const enabled = override === null ? file.enabled : override !== 'off'
+  const disabledBy: RuleRow['disabledBy'] =
+    !sourceOn ? 'source' : override === 'off' ? 'state' : enabled ? null : 'frontmatter'
+  return { override, effective, active: disabledBy === null, disabledBy }
+}
+
+/** The value the four-state control sends; `'follow'` means "no override". */
+export type RuleStateChoice = 'follow' | 'always' | 'requested' | 'off'
+
+/**
+ * Read one control value back into an override.
+ *
+ * Only the three real overrides pass through; `'follow'` - and anything a
+ * hand-written DOM could produce - clears the override rather than storing a
+ * state the host would reject.
+ */
+export function overrideOf(choice: string): RuleRow['override'] {
+  return choice === 'always' || choice === 'requested' || choice === 'off' ? choice : null
+}
+
+/** The control value for a row's override. */
+export function choiceOf(override: RuleRow['override']): RuleStateChoice {
+  return override === null ? 'follow' : override
+}
+
+/** Whether a rule's source is on, with the same fallback the group list uses. */
+function sourceOnIn(payload: RulesPayload, rule: RuleRow): boolean {
+  const source = payload.sources.find(
+    (candidate) => candidate.key === rule.sourceKey && candidate.scope === rule.scope,
+  )
+  // An unlisted source is the "host did not report it" case; groupBySource still
+  // shows its rows, and a source the host never described is not off.
+  return source === undefined ? true : source.enabled
+}
 
 /**
  * The payload as it will look once the host accepts this action.
@@ -392,9 +460,32 @@ export function optimistic(payload: RulesPayload, action: RulesAction): RulesPay
       }),
     }
   }
-  // 面板的四态乐观更新由 ticket 02 实现，这里先保持载荷原样返回，免得把新的
-  // setRuleState 动作当成下面的两态 setRule 处理。
-  if (action.action === 'setRuleState') return payload
+  // The four states are one write: the panel sends the whole choice, `null`
+  // included, so the row is re-derived through the host's own resolution
+  // (`outcomeOf` above) instead of being patched field by field.
+  if (action.action === 'setRuleState') {
+    return {
+      ...payload,
+      rules: payload.rules.map((rule) => {
+        if (rule.sourceKey !== action.key || rule.path !== action.path
+          || !sameScope(action.scope, rule.scope)) return rule
+        const outcome = outcomeOf(
+          { type: rule.type, enabled: rule.enabled },
+          action.state,
+          sourceOnIn(payload, rule),
+        )
+        return {
+          ...rule,
+          ...outcome,
+          // Any pin drops the attached flag, a pin to on-demand included: the
+          // host removes explicitly demanded paths from the attached set
+          // (`withoutDemanded`) before every render, so a pinned row is never
+          // attached. Only "follow the file" leaves the host's own fact alone.
+          attached: action.state === null ? rule.attached : false,
+        }
+      }),
+    }
+  }
   return {
     ...payload,
     rules: payload.rules.map((rule) => {
