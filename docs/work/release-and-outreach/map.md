@@ -17,7 +17,7 @@
 | 收录：freehul/awesome-dsh-plugin | 等 review | https://github.com/freehul/awesome-dsh-plugin/pull/1 |
 | 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
-| 仓库自身 | 干净 | HEAD `a10d80e`、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
+| 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 
 ## 待办与「什么时候做」
 
