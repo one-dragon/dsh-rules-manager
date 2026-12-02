@@ -8,9 +8,9 @@
 
 | 事项 | 状态 | 证据 |
 | --- | --- | --- |
-| npm 发布 0.1.0 | 2026-12-01 上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.1.0 |
-| git tag v0.1.0 | 已推 | `git push origin v0.1.0` |
-| GitHub Release v0.1.0 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.1.0 |
+| npm 发布 0.2.0 | 2026-12-02 18:54（Asia/Shanghai）上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.2.0（0.1.0 于 2026-12-01 首发） |
+| git tag v0.2.0 | 已推 | `git push origin v0.2.0`；上一版 v0.1.0 |
+| GitHub Release v0.2.0 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.2.0 |
 | 收录：awesome-dsh-plugin（26k★） | 已合并 | PR #20392 squash 为 `d8aa362b`，条目在 README 第 8153 行 |
 | 收录：同一列表的卡片图标 | 等 check 与合并 | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/20450 ，+1 行 |
 | 收录：beancookie/awesome-dsh-plugin | 等 review | https://github.com/beancookie/awesome-dsh-plugin/pull/328 |
@@ -18,10 +18,10 @@
 | 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
-| 本地 tracker | rule-state-override：01 与 03 已完成，02 进行中，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性的宿主与文档在提交 `a55d4a3`，面板控件尚未提交 |
-| 对外稿件 | 稿已定稿但要按 0.2.0 重写（用户已定：先做完功能发版，再重写再发） | 首发帖与掘金长文在仓库外（`D:/tmp-dshrm/promo/draft-dsh-discussion.md`、`draft-juejin.md`），证据表是同目录的 `draft-evidence.md`；三张配图由 `D:/tmp-dshrm/promo/figs/shot.mjs` 渲染，面板图直接取 `docs/panel*.png`；发帖包是同目录的 `POST-dsh-discussion.md`（标题与正文分开，正文四张图走 raw 链接） |
-| 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
-| 规则状态覆盖层 | 已实现，随 0.2.0 发布（宿主 `a55d4a3`、面板 `8c5a354`） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件 |
+| 本地 tracker | rule-state-override：01、02、03 已完成，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
+| 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文 `draft-juejin.md` 仍待按 0.2.0 重写；四张图走 raw 链接，面板图取 `docs/panel*.png` |
+| 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config` |
+| 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0 |
 
 ## 待办与「什么时候做」
 
@@ -32,8 +32,8 @@
 | 3 | Herdeny 投稿 | 不能 | npm 周下载量出现非零数（`api.npmjs.org/downloads/point/last-week/@one-dragon/dsh-rules-manager` 现在返回 not found），或出现第三方采用案例、被引用记录 | 满足其 contributing 里的一条独立热度证据后再提 |
 | 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
-| 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**用户已定：先做完功能并发版，再重写稿子去发** | 稿已定稿（标题 A），发帖包 `D:/tmp-dshrm/promo/POST-dsh-discussion.md`；功能发版后按新功能重写 | Discussions 插件专区里出现该主题 |
-| 7 | 规则状态覆盖层进 0.2.0 | 进行中：01 与 03 已在 `a55d4a3`，02 正在写面板控件 | 02 落地后跑全量 `npm run check`，再走发版步骤七步 | 面板能改四态且规则文件零改写；npm 上 0.2.0 为 latest |
+| 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**稿已按 0.2.0 重写（v3），等用户过目** | 过目后粘 `D:/tmp-dshrm/promo/POST-dsh-discussion.v3.md` 的标题与正文 | Discussions 插件专区里出现该主题 |
+| 7 | 规则状态覆盖层进 0.2.0 | 已完成（2026-12-02） | — | 面板能改四态且规则文件零改写；npm latest = 0.2.0，tag 与 Release 齐 |
 
 下一次核对：2026-12-09。
 
@@ -42,11 +42,11 @@
 1. `git status` 干净，`npm run check` 绿（typecheck + 测试 + build + 终检）。**提交前先做内容比对审计**：`git ls-files -s | while read -r mode hash stage path; do [ "$(git hash-object -- "$path")" = "$hash" ] || echo "$path"; done` —— 本机的文件工具会保留 mtime，改动前后字节数相同的文件 git 会当它没变（2026-12-02 踩过：`25 个` → `26 个` 没进 `a55d4a3`，本地绿而 CI 红）。
 2. 更新 `CHANGELOG.md`：加版本标题与日期，不要留 `[Unreleased]`；`npm run verify` 会断言当前版本有条目。
 3. `npm whoami` 应回 `one-dragon`。本机 `~/.npmrc` 里是 bypass-2FA granular token（有有效期，过期就重新生成；token 本体不进仓库、不进任何文档）。
-4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。
+4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。2026-12-02 实测：版本文档 `https://registry.npmjs.org/@one-dragon%2Fdsh-rules-manager/0.2.0` 发布后立刻 200，而 packument 的 `dist-tags` 约 5 分钟后才从 0.1.0 翻到 0.2.0——**想立刻确认就看版本文档，或 `npm view @one-dragon/dsh-rules-manager@0.2.0 version --prefer-online`**，别用本地 npm 缓存的 `npm view <pkg> version`。
 5. `git tag -a vX.Y.Z -m "..."` 加上 `git push origin main vX.Y.Z`。
 6. 建 GitHub Release：用已存的 GitHub 凭据打 REST `POST /repos/one-dragon/dsh-rules-manager/releases`。本机没有 `gh`，也不需要装。
-7. 复核：`npm view @one-dragon/dsh-rules-manager version` 与 `dist-tags`，再确认 Release 页面与 tag 对得上。
-8. 验一遍「陌生人的第一条命令」：临时 `npm install --prefix <temp> --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5`，再让 `DSH_HOME=<temp>/dshhome` 跑 `dsh plugin --profile <临时名> add @one-dragon/dsh-rules-manager`（该命令会自己初始化这个 profile），最后 `--dump-config` 里应出现该插件。CLI 的 `--from-default-profile` 只认 `acp` / `headless` / `sdk` / `sdk-minimal` / `web`，没有 `desktop`（desktop profile 由桌面端自己创建）。
+7. 复核：`npm view @one-dragon/dsh-rules-manager version --prefer-online` 与 `dist-tags`，再确认 Release 页面与 tag 对得上。
+8. 验一遍「陌生人的第一条命令」：临时 `npm install --prefix <temp> --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5`；**先探 tarball** `curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/@one-dragon/dsh-rules-manager/-/dsh-rules-manager-<version>.tgz`，404 说明还在复制（见第 4、7 步），等到 2xx 再装；然后让 `DSH_HOME=<temp>/dshhome` 跑 `dsh plugin --profile <临时名> add @one-dragon/dsh-rules-manager`（该命令会自己初始化这个 profile），再用 `dsh plugin --profile <临时名> why @one-dragon/dsh-rules-manager` 确认回版本号，并检查 profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件。**别用 `dsh plugin --dump-config`**：`dsh plugin` 把参数原样转发给 pnpm，会报 `ERROR Unknown option: 'dump-config'`；要看组好的 profile 树得用顶层 flag `dsh --profile <name> --dump-config`（另有 `--dump-config-schema` / `--dump-default-config`）。CLI 的 `--from-default-profile` 只认 `acp` / `headless` / `sdk` / `sdk-minimal` / `web`，没有 `desktop`（desktop profile 由桌面端自己创建）。
 
 ## 已定的决策（含理由）
 
