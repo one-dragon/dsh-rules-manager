@@ -19,6 +19,7 @@
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 | 本地 tracker | 0 条 open ticket | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；spec 里过时的状态行同时删除 |
+| 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest add @one-dragon/dsh-rules-manager` rc=0，`--dump-config` 里出现该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全 |
 
 ## 待办与「什么时候做」
 
@@ -41,6 +42,7 @@
 5. `git tag -a vX.Y.Z -m "..."` 加上 `git push origin main vX.Y.Z`。
 6. 建 GitHub Release：用已存的 GitHub 凭据打 REST `POST /repos/one-dragon/dsh-rules-manager/releases`。本机没有 `gh`，也不需要装。
 7. 复核：`npm view @one-dragon/dsh-rules-manager version` 与 `dist-tags`，再确认 Release 页面与 tag 对得上。
+8. 验一遍「陌生人的第一条命令」：临时 `npm install --prefix <temp> --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5`，再让 `DSH_HOME=<temp>/dshhome` 跑 `dsh plugin --profile <临时名> add @one-dragon/dsh-rules-manager`（该命令会自己初始化这个 profile），最后 `--dump-config` 里应出现该插件。CLI 的 `--from-default-profile` 只认 `acp` / `headless` / `sdk` / `sdk-minimal` / `web`，没有 `desktop`（desktop profile 由桌面端自己创建）。
 
 ## 已定的决策（含理由）
 
