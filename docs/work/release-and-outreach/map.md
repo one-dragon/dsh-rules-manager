@@ -1,0 +1,61 @@
+# Release 与收录台账
+
+最后核对：2026-12-02（Asia/Shanghai）。数字与链接都是当场实测的响应，不是回忆。
+
+这个文件回答三件事：发布进行到哪一步、还剩哪些对外动作、下一版什么时候发。它记录**状态**，不是 spec；一旦某个条目变成要动代码的工作，就按 `docs/agents/issue-tracker.md` 拆成 `issues/NN-<slug>.md`，这里只留指针。
+
+## 当前状态
+
+| 事项 | 状态 | 证据 |
+| --- | --- | --- |
+| npm 发布 0.1.0 | 2026-12-01 上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.1.0 |
+| git tag v0.1.0 | 已推 | `git push origin v0.1.0` |
+| GitHub Release v0.1.0 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.1.0 |
+| 收录：awesome-dsh-plugin（26k★） | 已合并 | PR #20392 squash 为 `d8aa362b`，条目在 README 第 8153 行 |
+| 收录：同一列表的卡片图标 | 等 check 与合并 | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/20450 ，+1 行 |
+| 收录：beancookie/awesome-dsh-plugin | 等 review | https://github.com/beancookie/awesome-dsh-plugin/pull/328 |
+| 收录：freehul/awesome-dsh-plugin | 等 review | https://github.com/freehul/awesome-dsh-plugin/pull/1 |
+| 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
+| 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
+| 仓库自身 | 干净 | HEAD `a10d80e`、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
+
+## 待办与「什么时候做」
+
+| # | 待办 | 现在能不能做 | 时机 / 触发条件 | 完成标志 |
+| --- | --- | --- | --- | --- |
+| 1 | 市场卡片图标 | 不能，动作在对方维护者那边 | PR #20450 的 `check` workflow 走完（同仓库近期一次投稿约 1 小时 45 分从开到合） | PR 显示 merged，且该条目带 `icon:` 行 |
+| 2 | 三份列表投稿 | 不能，等 reviewer | 每周一核对一次；满 7 天无任何回应，就在 PR 下礼貌 ping 一次 | 任一 PR merged，或 reviewer 给出修改要求 |
+| 3 | Herdeny 投稿 | 不能 | npm 周下载量出现非零数（`api.npmjs.org/downloads/point/last-week/@one-dragon/dsh-rules-manager` 现在返回 not found），或出现第三方采用案例、被引用记录 | 满足其 contributing 里的一条独立热度证据后再提 |
+| 4 | 下一次发版 | 有条件 | 出现面向用户的改动（修复或功能）。**收录与文档改动不触发发版** | 「发版步骤」七步全绿 |
+| 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
+
+下一次核对：2026-12-09。
+
+## 发版步骤（0.1.0 实测走通的路径）
+
+1. `git status` 干净，`npm run check` 绿（typecheck + 测试 + build + 终检）。
+2. 更新 `CHANGELOG.md`：加版本标题与日期，不要留 `[Unreleased]`；`npm run verify` 会断言当前版本有条目。
+3. `npm whoami` 应回 `one-dragon`。本机 `~/.npmrc` 里是 bypass-2FA granular token（有有效期，过期就重新生成；token 本体不进仓库、不进任何文档）。
+4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。
+5. `git tag -a vX.Y.Z -m "..."` 加上 `git push origin main vX.Y.Z`。
+6. 建 GitHub Release：用已存的 GitHub 凭据打 REST `POST /repos/one-dragon/dsh-rules-manager/releases`。本机没有 `gh`，也不需要装。
+7. 复核：`npm view @one-dragon/dsh-rules-manager version` 与 `dist-tags`，再确认 Release 页面与 tag 对得上。
+
+## 已定的决策（含理由）
+
+- **走 npm 分发，不从 GitHub 安装**：官方 publish 文档（https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/master/docs/user/develop/basic/publish.md）写明从 GitHub 安装只拉源码、不跑 build，TypeScript 包会缺 `lib` 而加载失败；npm 路线用已提交的 `lib`，用户不需要给 pnpm `allowBuilds` 授权（那等于允许本机安装期执行代码）。
+- **`assets/icon.png` 不进 `package.json` 的 `files`**：列表从 raw.githubusercontent 取图，npm 包不需要商店图标，tarball 因此不变。
+- **发布用 bypass-2FA granular token**：账号只登记了安全密钥，而这台机器连不上 Google 密码管理工具，桌面 WebAuthn 一律失败；恢复码会触发 72 小时安全冻结且不可提前解除（https://docs.npmjs.com/recovering-your-2fa-enabled-account），所以恢复码不当口令用。
+- **不写任何规则文件**：插件的只读承诺。与同名的 `jilian-dsh/dsh-rules-manager` 的区别写在两份 README 的「这是哪一个包？」。
+
+## 迷雾
+
+- 官方没有收录申请入口，只有社区列表加自建索引（索引是 format 1 的 UTF-8 JSON，放任意静态主机，用户还要打开实验性的「自定义插件索引」）。做不做，等真实需求。
+- Herdeny 的热度门槛是否会放宽未知，它自己的 contributing 写着第三方推荐优先。
+- 三份列表 reviewer 的节奏未知，只能按「每周一核对」跟。
+
+## 维护规则
+
+- 只维护这一个文件：状态变了改表格，不要新增第二份台账。
+- 头部「最后核对」必须跟着改；`npm run verify` 会断言这一行还在。
+- 条目升级成要动代码的工作时，从 `docs/agents/issue-tracker.md` 的流程拆出 `issues/NN-<slug>.md`。

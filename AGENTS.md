@@ -26,3 +26,7 @@ Issues 和 specs 以 markdown 文件存放在本仓库的 `docs/work/<feature-sl
 ### Domain docs
 
 单上下文（single-context）布局：仓库根一个 `GLOSSARY.md`，加一个 `docs/adr/`。See `docs/agents/domain.md`.
+
+### Release 与收录
+
+发布进行到哪一步、还剩哪些对外投稿、下一版的触发条件与发版步骤，记录在 `docs/work/release-and-outreach/map.md`。发版前、投稿前先读它，别凭记忆复述状态。

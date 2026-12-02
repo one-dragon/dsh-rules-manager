@@ -36,6 +36,7 @@ const REQUIRED = [
   'scripts/panel-shot.mts',
   'docs/testing.md', 'docs/plugin-testing.md', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'docs/panel.png', 'docs/panel-dark.png',
   'docs/work/file-scoped-attachment/spec.md', 'docs/work/file-scoped-attachment/issues/01-file-scoped-attachment.md',
+  'docs/work/release-and-outreach/map.md',
   '.github/workflows/ci.yml',
   'tests/e2e/smoke.mts', 'tests/e2e/fixture/.codebuddy/rules/resident.mdc',
   'tests/bench/bench.mts', 'tests/e2e/live-model.mts',
@@ -45,6 +46,11 @@ const REQUIRED = [
 ]
 const missing = REQUIRED.filter((f) => !fs.existsSync(path.join(ROOT, f)))
 check(`${REQUIRED.length} 个必需文件齐全`, missing.length === 0, missing.join(', '))
+
+// 台账是发布与投稿状态的唯一来源；没有核对日期的台账读起来像现状，所以日期本身也是断言。
+const ledger = fs.readFileSync(path.join(ROOT, 'docs/work/release-and-outreach/map.md'), 'utf8')
+check('台账留着最后核对日期', /最后核对：\d{4}-\d{2}-\d{2}/.test(ledger))
+check('台账写着发版步骤', ledger.includes('## 发版步骤'))
 
 console.log('\n════ 2. 构建产物 ════')
 // Typed as tuples: the loop body does arithmetic on the size bound, and an
@@ -88,6 +94,8 @@ check('客户端 peer 标 optional', pj.peerDependenciesMeta?.['@deepseek-ai/dsh
 check('scripts 四个齐全', ['build', 'typecheck', 'test', 'check'].every((s) => pj.scripts[s]))
 check('license 为 MIT 且 LICENSE 存在', pj.license === 'MIT' && fs.existsSync(path.join(ROOT, 'LICENSE')))
 check('author 已声明为可解析的字符串', typeof pj.author === 'string' && pj.author.includes('<') && pj.author.includes('@'))
+// 版本号改了而台账没跟着改，是这份台账最先会腐坏的地方。
+check('台账写着当前版本', ledger.includes(pj.version))
 
 console.log('\n════ 4. README 主张可核验 ════')
 const en = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
