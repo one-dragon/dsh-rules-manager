@@ -11,9 +11,9 @@
 | npm 发布 0.2.0 | 2026-12-02 18:54（Asia/Shanghai）上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.2.0（0.1.0 于 2026-12-01 首发） |
 | git tag v0.2.0 | 已推 | `git push origin v0.2.0`；上一版 v0.1.0 |
 | GitHub Release v0.2.0 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.2.0 |
-| npm 发布 0.2.1 | 待发（本地已就绪，`package.json` 已是 0.2.1） | 两条修复与真机车道见本表最后一行；发布后把这一格改成上线时间 |
-| git tag v0.2.1 | 待推 | 同上 |
-| GitHub Release v0.2.1 | 待建 | 同上 |
+| npm 发布 0.2.1 | 2026-12-03 11:22（Asia/Shanghai）上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.2.1；两条修复与真机车道见本表最后一行 |
+| git tag v0.2.1 | 已推 | `git push origin v0.2.1`；上一版 v0.2.0 |
+| GitHub Release v0.2.1 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.2.1 |
 | 收录：awesome-dsh-plugin（26k★） | 已合并 | PR #20392 squash 为 `d8aa362b`，条目在 README 第 8153 行 |
 | 收录：同一列表的卡片图标 | 等 check 与合并 | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/20450 ，+1 行 |
 | 收录：beancookie/awesome-dsh-plugin | 等 review | https://github.com/beancookie/awesome-dsh-plugin/pull/328 |
@@ -22,8 +22,8 @@
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
 | 本地 tracker | rule-state-override：01、02、03 已完成，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
-| 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文已按 0.2.0 重写为 `draft-juejin.v2.md`（2,238 汉字、4 张 raw 图、文末 AIGC 声明；43 处 `文件:行` 引用已逐条回仓库核对）；四张图走 raw 链接，面板图取 `docs/panel*.png` |
-| 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config` |
+| 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文已按 0.2.0 重写为 `draft-juejin.v2.md`（2,238 汉字、4 张 raw 图、文末 AIGC 声明；43 处 `文件:行` 引用已逐条回仓库核对）；四张图走 raw 链接，面板图取 `docs/panel*.png`；v3 与 0.2.1 不冲突（0.2.1 只修覆盖键拼法与数组 tier 的边缘行为，91% 与四态控件都没变），过目后即可发 |
+| 发布物可用性 | 已实测（0.2.0 于 2026-12-02，0.2.1 复测于 2026-12-03） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config`。2026-12-03 复测 0.2.1：同样 rc=0（profile `regtest3`、全新 `DSH_HOME`），`why` 回 `0.2.1`，且装出的 `lib/index.js` 里 `overrideKey` 命中 7 次 —— 修复确实进了发布物 |
 | 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`）；2026-12-03 补测与数组 tier 加固 | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0。2026-12-03 用户追问「多轮 + 穷举 + 破坏 + 真机是否都测过」，核查后补齐：破坏性输入（`tests/state.spec.ts` 的 hostile 段）与七次覆盖层变异实验（`docs/plugin-testing.md` 6.3）进仓库；`readOverrides`/`readDisabled` 现在只认纯对象，数组 tier 一律丢弃；路径键改为按规范化拼法存储与查找（真机跨拼法写入仍生效）。两条修复与真机车道随 0.2.1 发布，文案已写进 `CHANGELOG.md`。
 
 
@@ -38,7 +38,7 @@
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
 | 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**稿已按 0.2.0 重写（v3），等用户过目** | 过目后粘 `D:/tmp-dshrm/promo/POST-dsh-discussion.v3.md` 的标题与正文 | Discussions 插件专区里出现该主题 |
 | 7 | 规则状态覆盖层进 0.2.0 | 已完成（2026-12-02） | — | 面板能改四态且规则文件零改写；npm latest = 0.2.0，tag 与 Release 齐 |
-| 8 | 覆盖层的补测与一处加固 | 能 | 与下一个版本一起走（补测本身不触发发版，数组 tier 的修复算面向用户的修复） | 真机会话、破坏性输入与七次变异实验进 `docs/plugin-testing.md`；下一版 CHANGELOG 记入 row 24 里那条候选文案；`npm run check` 全绿 |
+| 8 | 覆盖层的补测与一处加固 | 已完成（2026-12-03，随 0.2.1 发布） | — | 真机会话（56/56）、破坏性输入与七次变异实验进 `docs/plugin-testing.md`；0.2.1 的 CHANGELOG 记入两条 Fixed 与真机车道；`npm run check` 全绿 |
 
 下一次核对：2026-12-09。
 
@@ -47,7 +47,7 @@
 1. `git status` 干净，`npm run check` 绿（typecheck + 测试 + build + 终检）。**提交前先做内容比对审计**：`git ls-files -s | while read -r mode hash stage path; do [ "$(git hash-object -- "$path")" = "$hash" ] || echo "$path"; done` —— 本机的文件工具会保留 mtime，改动前后字节数相同的文件 git 会当它没变（2026-12-02 踩过：`25 个` → `26 个` 没进 `a55d4a3`，本地绿而 CI 红）。
 2. 更新 `CHANGELOG.md`：加版本标题与日期，不要留 `[Unreleased]`；`npm run verify` 会断言当前版本有条目。
 3. `npm whoami` 应回 `one-dragon`。本机 `~/.npmrc` 里是 bypass-2FA granular token（有有效期，过期就重新生成；token 本体不进仓库、不进任何文档）。
-4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。2026-12-02 实测：版本文档 `https://registry.npmjs.org/@one-dragon%2Fdsh-rules-manager/0.2.0` 发布后立刻 200，而 packument 的 `dist-tags` 约 5 分钟后才从 0.1.0 翻到 0.2.0——**想立刻确认就看版本文档，或 `npm view @one-dragon/dsh-rules-manager@0.2.0 version --prefer-online`**，别用本地 npm 缓存的 `npm view <pkg> version`。
+4. `npm publish --no-audit --no-fund`。registry 回 **202** 是先受理，约 5 分钟内才可见；马上 `npm view` 可能仍是 404，别当失败。2026-12-02 实测：版本文档 `https://registry.npmjs.org/@one-dragon%2Fdsh-rules-manager/0.2.0` 发布后立刻 200，而 packument 的 `dist-tags` 约 5 分钟后才从 0.1.0 翻到 0.2.0——**想立刻确认就看版本文档，或 `npm view @one-dragon/dsh-rules-manager@0.2.0 version --prefer-online`**，别用本地 npm 缓存的 `npm view <pkg> version`。2026-12-03 实测 0.2.1：版本文档与 `dist-tags.latest` 大约 1 分半后一起翻牌，tarball 再晚约 4 分钟才 200（第 11 次探测，累计约 5 分半）——第 8 步的探针仍是唯一可靠的放行信号。
 5. `git tag -a vX.Y.Z -m "..."` 加上 `git push origin main vX.Y.Z`。
 6. 建 GitHub Release：用已存的 GitHub 凭据打 REST `POST /repos/one-dragon/dsh-rules-manager/releases`。本机没有 `gh`，也不需要装。
 7. 复核：`npm view @one-dragon/dsh-rules-manager version --prefer-online` 与 `dist-tags`，再确认 Release 页面与 tag 对得上。
