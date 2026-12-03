@@ -17,7 +17,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 // 入口位置路由的路径与宿主实现共用一份常量；panel.ts 只 import type，可在 strip-types 下直接导入。
-import { ENTRY_ROUTE } from '../../src/panel.ts'
+import { ENTRY_ROUTE, type RuleDraft } from '../../src/panel.ts'
+// 预览不是写：宿主只算不存。这里调用真正的 previewRule，所以快照里的字节是渲染器
+// 的真产物（项目层落点是相对路径，快照不会录进本机的家目录）。
+import { previewRule } from '../../src/index.ts'
 
 const NL = String.fromCharCode(10)
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
@@ -192,6 +195,15 @@ const FIXTURE_PAYLOAD = {
 function applyAction(document: Record<string, unknown>, action: Record<string, unknown>): Record<string, unknown> {
   const next = JSON.parse(JSON.stringify(document)) as { rules: Array<Record<string, unknown>>; sources: Array<Record<string, unknown>> }
   const scopeMatches = (ruleScope: unknown): boolean => action.scope === undefined || ruleScope === action.scope
+  // 预览不是写：不算进任何一行的状态，也不碰 entryLocation。
+  if (action.action === 'previewRule') {
+    const request = {
+      sourceKey: String(action.sourceKey),
+      scope: action.scope === 'user' ? 'user' as const : 'project' as const,
+      draft: action.draft as RuleDraft,
+    }
+    return { ...next, preview: previewRule(request, 'repo') }
+  }
   // A location change touches no row at all. The panel reads the answer out of
   // the response document, so the fake host carries it the way the real one does.
   if (action.action === 'setEntry') return { ...next, entryLocation: action.location }
@@ -236,6 +248,7 @@ interface ReportedPost { url?: string; body?: string }
 interface ReportMeta {
   ua?: string; requires?: string[]; specId?: string; injected?: string[]
   registered?: string[]; secondRender?: string; disposer?: string; entryLocation?: string; etaValue?: string
+  wizardPath?: string; wizardCreate?: string
 }
 interface Reported { snapshots?: string[]; posts?: ReportedPost[]; errors?: string[]; meta?: ReportMeta }
 
@@ -502,10 +515,11 @@ async function main(): Promise<void> {
     check('apply() registered a component for the panel slots',
       registered.includes('settings.section') && registered.includes('main') && registered.includes('sidebar.panellist'), registered.join(','))
     check('apply() returned a disposer function', meta.disposer === 'function', String(meta.disposer))
-    check('six snapshots were reported', snapshots.length === 6, String(snapshots.length))
+    const wizard = snapshots[6] ?? ''
+    check('seven snapshots were reported', snapshots.length === 7, String(snapshots.length))
     check('every snapshot contains the panel root',
-      [first, second, third, variant, settingsOnly, sidebarOnly].every((text) => text.includes('dshrm-panel')),
-      [first, second, third, variant, settingsOnly, sidebarOnly].map((text) => String(text.length)).join(','))
+      [first, second, third, variant, settingsOnly, sidebarOnly, wizard].every((text) => text.includes('dshrm-panel')),
+      [first, second, third, variant, settingsOnly, sidebarOnly, wizard].map((text) => String(text.length)).join(','))
     // One occurrence of the attribute: exactly one of the three buttons is
     // pressed, whatever the location is - 'both' describes the host layout, not
     // a third pressed button.
@@ -551,21 +565,42 @@ async function main(): Promise<void> {
     check('the control itself reads back the state it was moved to', meta.etaValue === 'off', String(meta.etaValue))
     check('the eta row is off in snapshot 3',
       third.includes('dshrm-row dshrm-off" data-rule="home/.claude/eta.md"'), 'eta row')
+    // 向导那张快照里的字节不是夹具文字，是宿主 previewRule 现算出来的：断言它带着
+    // 渲染器的 frontmatter、落点是宿主算的项目目录、批次把勾上的约定也数了进去。
+    check('snapshot 7 opens the wizard with the preview the host answered',
+      wizard.includes('class="dshrm-wizard"') && wizard.includes('dshrm-wizard-bytes')
+      && wizard.includes('dshrm-wizard-batch'), 'wizard')
+    check('the preview bytes are the renderer output, frontmatter included',
+      // S2 的常驻行是 `trigger: always_on`（src/rule-spec.ts:331），不是 alwaysApply。
+      wizard.includes('dshrm-wizard-bytes">---') && wizard.includes('trigger: always_on'), 'bytes')
+    check('the wizard preview names the destination the host computed',
+      /^repo[\\/]\.agents[\\/]rules[\\/]snapshot-demo\.md$/.test(String(meta.wizardPath)), String(meta.wizardPath))
+    check('the batch counts the convention that was ticked', String(meta.wizardCreate).includes('2'), String(meta.wizardCreate))
+    check('every row in the batch carries a state control of its own',
+      (wizard.match(/dshrm-wizard-candidate-state/g) ?? []).length === 2,
+      String((wizard.match(/dshrm-wizard-candidate-state/g) ?? []).length))
     // The switch is the first write on this page; the location control adds two
-    // more afterwards, so the last request is no longer the one under test.
-    const togglePost = posts.length > 0 ? posts[0] : undefined
+    // more afterwards, and the wizard's preview one at the very end. Grouping by
+    // action keeps the assertions about position out of it.
+    const actionOf = (post: ReportedPost): string => {
+      if (typeof post.body !== 'string') return ''
+      try { return String((JSON.parse(post.body) as Record<string, unknown>).action) } catch { return '' }
+    }
+    const postsOf = (name: string): ReportedPost[] => posts.filter((post) => actionOf(post) === name)
+    const togglePost = postsOf('setRuleState')[0]
     let action: Record<string, unknown> = {}
     if (togglePost !== undefined && typeof togglePost.body === 'string') {
       try { action = JSON.parse(togglePost.body) as Record<string, unknown> } catch { action = {} }
     }
-    // Every write on this page - the switch, then the two location clicks - goes
-    // to the catalog route. Nothing else writes at all.
-    check('the state control sent exactly one write request, and the location control two',
-      posts.length === 3, String(posts.length))
+    // Every write on this page - the switch, the two location clicks, and the
+    // wizard's preview - goes to the catalog route. Nothing else writes at all.
+    check('the state control wrote once, the location control twice, and the wizard previewed once',
+      postsOf('setRuleState').length === 1 && postsOf('setEntry').length === 2 && postsOf('previewRule').length === 1,
+      posts.map((post) => actionOf(post)).join(','))
     check('every write request targets the rules route',
       posts.every((post) => typeof post.url === 'string' && post.url.includes('/api/rules-manager/rules.json')),
       posts.map((post) => String(post.url)).join(' | '))
-    const locationPost = posts.length > 0 ? posts[posts.length - 1] : undefined
+    const locationPost = postsOf('setEntry')[1]
     let locationChange: Record<string, unknown> = {}
     if (locationPost !== undefined && typeof locationPost.body === 'string') {
       try { locationChange = JSON.parse(locationPost.body) as Record<string, unknown> } catch { locationChange = {} }

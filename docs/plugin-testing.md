@@ -117,13 +117,14 @@
 | 层 | 本仓库 | 状态 |
 | --- | --- | --- |
 | 单元 | 29 个 spec 文件 / 1094 个用例（面板交互单独一个文件 68 例，新建规则向导单独一个文件 48 例），skip 与 only 与 todo 命中 0；Windows 上 1 条符号链接用例用 `it.runIf` 跳过（Linux CI 会跑） | 已就位 |
-| 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 2090/2161（96.71%，71 处未覆盖），逐条定性见下 | 已就位 |
+| 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 2089/2160（96.71%，71 处未覆盖），逐条定性见下 | 已就位 |
 | 真实项目集成 | npm run test:integration（真实项目 + 真实规则文件，无 key，未设置 DSH_RULES_PROJECT 时自跳过） | 已就位 |
 | 真机冒烟（零凭据） | npm run test:e2e：真 Loader 装配 + 本地 OpenAI 兼容 stub，断言只读 stub 记录的请求原文；超长规则那例把截断点顶进代理对中间，断言块里没有半个 emoji | 已就位（27/27） |
 | 真机冒烟：覆盖层（零凭据） | npm run test:e2e:override：同一个本地 stub 与真无头会话，逐档写覆盖（跟随文件 / 常驻 / 按需 / 停用）后断言模型实际收到的注入块；另有一条以另一种拼法写覆盖键、一条中途改 `state.json` 后由 `--session-id` 接管会话的用例。要桌面 launcher，只在本机跑，不进 CI | 已就位（56/56） |
+| 真机冒烟：新建规则（零凭据） | npm run test:e2e:create：真无头会话里走一遍新建——写出的常驻正文与按需目录行真的进了注入块、跨会话再建一条也读得到、目标已存在一律拒绝且目录字节不变、整批回滚连本次创建的目录一起收、新建的文件与四态覆盖共存（覆盖成停用后正文与目录行都不出现，覆盖回常驻又出现，规则文件字节不变）。要桌面 launcher，只在本机跑，不进 CI | 已就位（60/60） |
 | 真机冒烟（带 key 真模型） | npm run test:e2e:live：真模型跑一句可外部核验的任务，再解压会话持久化文件验证注入落地。已对本机自建网关（`LIVE_BASE_URL` + `LIVE_MODEL`，凭据走 `LIVE_KEY_ENV` 指定的变量名）实跑，14/14 通过；覆盖形态取自官方 packages/llm/llm-pi-ai/README.md 的 hand-declared gateway 示例 | 已就位 |
 | 录制会话快照 | npm run test:snapshot：录一次真机会话，比对注入正文与规范化 state.json；改一个字符即 exit 1 | 已就位（18/18） |
-| 真浏览器快照 | npm run test:browser：无头 Edge 伺服真实 lib/client.js 渲染面板，六份快照（初次渲染、Global 页签、eta 开关、设置页入口、侧边栏入口、空工作区变体），逐字节比对存档快照 | 已就位（32/32） |
+| 真浏览器快照 | npm run test:browser：无头 Edge 伺服真实 lib/client.js 渲染面板，七份快照（初次渲染、Global 页签、eta 开关、设置页入口、侧边栏入口、空工作区变体、新建规则向导预览），逐字节比对存档快照；向导那张的预览字节由宿主 previewRule 现算，因此面板里的落点与 frontmatter 都来自真渲染器 | 已就位（41/41） |
 | README 截图 | npm run panel:shot：无头 Edge 伺服真实 lib/client.js（与宿主加载的是同一份产物），用夹具规则渲染真面板并截浅色 + 深色两张 PNG（scripts/panel-shot.mts → docs/panel.png 与 docs/panel-dark.png）；无浏览器时 SKIPPED 并 exit 0。只出图、不做断言，渲染断言仍归真浏览器快照层；交付检查额外要求两张图是真实 PNG 且大小合理，手画的 SVG 通不过 | 已就位 |
 | 基准 | npm run test:bench：scanAll / renderRulesBlock / attachedRules / read_rules 三次取中位数 | 已就位（8/8） |
 | 真实组合（非单测） | tests/e2e 起真实无头会话；tests/entry.spec.ts 与 tests/client.spec.tsx 是手搭 fake ctx | 已就位（fake ctx 那部分官方判为不够，由 e2e 与集成层补位） |

@@ -294,11 +294,12 @@ Use read rule tool to fetch the rule content if needed. In this section, key is 
 ```sh
 npm install
 npm run typecheck            # tsc --noEmit
-npm run test                 # vitest，全量套件（26 个 spec 文件）
+npm run test                 # vitest，全量套件（29 个 spec 文件）
 npm run test:coverage        # 同一套件，外加每文件 100% 的覆盖率门禁
 npm run test:integration      # 真实项目 + 真实规则文件
 npm run test:e2e             # 真实 DSH 会话 + 本地模型 stub，无需凭据
 npm run test:e2e:override    # 同一个 stub 驱动覆盖层；需要桌面 launcher
+npm run test:e2e:create      # 真机新建一份规则文件；需要桌面 launcher
 npm run test:e2e:live        # 真模型；需要 DEEPSEEK_API_KEY（或 LIVE_KEY_ENV），未设置时自跳过
 npm run test:snapshot        # 录制的会话转录，逐字节比对
 npm run test:browser         # 真实无头浏览器渲染面板，逐字节比对

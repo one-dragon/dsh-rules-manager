@@ -74,7 +74,7 @@ window.__ModuleLoader__ = {
     snapshots: [],
     posts: [],
     errors: [],
-    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "", etaValue: "" }
+    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "", etaValue: "", wizardPath: "", wizardCreate: "" }
   }
 
   function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms) }) }
@@ -239,6 +239,52 @@ window.__ModuleLoader__ = {
       return document.getElementById("root3").innerHTML.indexOf("dshrm-empty") !== -1
     })
     report.snapshots[3] = document.getElementById("root3").innerHTML
+
+    // 向导：面板里最新的一块界面，在真浏览器里点开、填一个标题让宿主真算一次预览、
+    // 再勾一个别的约定进批次，然后把渲染结果记下来。预览字节由 lane 里真正的
+    // previewRule 算出（见 panel.browser.mts 的 HTTP 服务器），所以这张快照守的是
+    // 「客户端把宿主给的字节原样画出来」，不只是「有一段 HTML」。
+    var newRule = document.querySelector("button.dshrm-newrule")
+    if (newRule === null) throw new Error("the New rule button was not rendered")
+    newRule.click()
+    await waitFor("the wizard section", 10000, function () {
+      return document.querySelector(".dshrm-wizard") !== null
+    })
+
+    function wizardInput(label) {
+      var fields = document.querySelectorAll(".dshrm-wizard-field")
+      for (var index = 0; index < fields.length; index += 1) {
+        var caption = fields[index].querySelector(".dshrm-field-l")
+        if (caption !== null && caption.textContent === label) return fields[index].querySelector(".dshrm-wizard-input")
+      }
+      return null
+    }
+
+    var title = wizardInput(text("wizard.name"))
+    if (title === null) throw new Error("the wizard title field was not rendered")
+    // 与状态控件同一个坑：受控 <input> 的值记在节点上，必须走原型 setter 才被看见。
+    var setText = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set
+    setText.call(title, "snapshot-demo")
+    title.dispatchEvent(new Event("input", { bubbles: true }))
+    await waitFor("the wizard preview to carry bytes", 10000, function () {
+      return document.querySelector(".dshrm-wizard-bytes") !== null
+    })
+
+    var pick = document.querySelector("input.dshrm-wizard-pick")
+    if (pick === null) throw new Error("the wizard batch listed no convention to add")
+    pick.click()
+    await waitFor("the added convention to tick", 10000, function () {
+      var boxes = document.querySelectorAll("input.dshrm-wizard-pick")
+      var on = 0
+      for (var index = 0; index < boxes.length; index += 1) if (boxes[index].checked) on += 1
+      return on === 1
+    })
+    await sleep(50)
+    report.snapshots[6] = document.getElementById("root").innerHTML
+    var shownPath = document.querySelector(".dshrm-wizard-path")
+    report.meta.wizardPath = shownPath === null ? "" : shownPath.textContent
+    var createButton = document.querySelector(".dshrm-wizard-create")
+    report.meta.wizardCreate = createButton === null ? "" : createButton.textContent
   }
 
   run().then(send, function (error) {
