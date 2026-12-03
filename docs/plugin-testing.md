@@ -116,8 +116,8 @@
 
 | 层 | 本仓库 | 状态 |
 | --- | --- | --- |
-| 单元 | 27 个 spec 文件 / 1021 个用例（面板交互单独一个文件 68 例），skip 与 only 与 todo 命中 0 | 已就位 |
-| 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 1462/1495（97.79%，33 处未覆盖），逐条定性见下 | 已就位 |
+| 单元 | 29 个 spec 文件 / 1094 个用例（面板交互单独一个文件 68 例，新建规则向导单独一个文件 48 例），skip 与 only 与 todo 命中 0；Windows 上 1 条符号链接用例用 `it.runIf` 跳过（Linux CI 会跑） | 已就位 |
+| 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 2090/2161（96.71%，71 处未覆盖），逐条定性见下 | 已就位 |
 | 真实项目集成 | npm run test:integration（真实项目 + 真实规则文件，无 key，未设置 DSH_RULES_PROJECT 时自跳过） | 已就位 |
 | 真机冒烟（零凭据） | npm run test:e2e：真 Loader 装配 + 本地 OpenAI 兼容 stub，断言只读 stub 记录的请求原文；超长规则那例把截断点顶进代理对中间，断言块里没有半个 emoji | 已就位（27/27） |
 | 真机冒烟：覆盖层（零凭据） | npm run test:e2e:override：同一个本地 stub 与真无头会话，逐档写覆盖（跟随文件 / 常驻 / 按需 / 停用）后断言模型实际收到的注入块；另有一条以另一种拼法写覆盖键、一条中途改 `state.json` 后由 `--session-id` 接管会话的用例。要桌面 launcher，只在本机跑，不进 CI | 已就位（56/56） |
@@ -162,7 +162,7 @@
 
 ### 6.3 故意注入回归看红的实测清单
 
-官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面十四次实验分两批：前七次是 2026-11-27 当场做的；后七次是 2026-12-03 为 0.2.0 的规则状态覆盖层补做的，在基于 `162f6cf` 的临时 `git worktree` 里跑，主工作区（以及当时正在跑真机会话测试的队友）未被改动。每次都是先改一处、看它变红、再还原，并核对工作区改动数回到 0。
+官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面二十四次实验分三批：前七次是 2026-11-27 当场做的；中间七次是 2026-12-03 为 0.2.0 的规则状态覆盖层补做的，在基于 `162f6cf` 的临时 `git worktree` 里跑，主工作区（以及当时正在跑真机会话测试的队友）未被改动；最后十次是 2026-12-03 为新建规则向导补做的，在基于 `141b54e` 的第二个 `git worktree`（`D:/tmp-dshrm/mutant-create`）里跑。每次都是先改一处、看它变红、再还原，并核对工作区改动数回到 0。
 
 | 层 | 改了什么 | 观察到的红色 | 还原 |
 | --- | --- | --- | --- |
@@ -180,8 +180,20 @@
 | 附着过滤 | 把 `withoutDemanded` 的函数体换成 `return attached` | `tests/entry.spec.ts` 报 1 failed：`apply — a touched file makes a file-scoped rule resident > does not let a touch promote a rule the user pinned to on-demand` | 同上 |
 | 客户端 / host 对拍 | 把 `src/client/group.ts` 的 `outcomeOf` 里 `!sourceOn ? 'source' :` 这一臂去掉 | `tests/gaps.spec.ts` 报 2 failed：`optimistic — the four-state action > keeps a source that is switched off in charge of the row`、`> agrees with the host's own resolution for every pin against every file state` | 同上 |
 | 注入列表 | 把 `src/index.ts` 的 `buildEntry` 里 `applyOverride` 的过滤换成 `rules.push(rule)` | `tests/entry.spec.ts` 报 2 failed：`apply — the host route that feeds the browser panel > never injects a state-disabled rule, even though the panel still lists it`、`apply — a touched file makes a file-scoped rule resident > injects a file-disabled rule once the user pins it to always` | 同上 |
+| 新建预检（目标已存在） | 删掉 `src/rule-create.ts` 里的 `if (await exists(item.path)) return refuse(..., 'exists', ...)` | `npx vitest run tests/rule-create.spec.ts` 报 2 failed：`refuses an occupied destination and leaves every byte of it alone`、`never overwrites through a second call, even for identical input` | 还原后 14 passed / 1 skipped |
+| 整批回滚 | 删掉 `await Promise.all(made.reverse().map((path) => unlink(path)))` | 报 1 failed：`rolls back the files it made when a later target cannot be created` | 同上 |
+| 可写性预检 | 删掉 `access(ancestor, constants.W_OK)` 那一段 | 报 1 failed：`refuses the batch when the nearest ancestor cannot be written` | 同上 |
+| 停用行文案（S1） | 把 `src/rule-spec.ts` 的 S1 停用行由 `return ['enabled: false']` 改成 `return ['enabled: true']` | `npx vitest run tests/rule-create.spec.ts tests/rule-spec.spec.ts` 报 2 failed：`renderRuleFile > renders family S1 byte-for-byte in every state it can express`、`single-file roots > writes the same one off row for every family that can express it` | 还原后 64 项里 61 passed / 1 skipped |
+| 文件名分隔符守卫 | 删掉 `fileNameFor` 的 `if (raw.includes('/') || raw.includes(BACKSLASH))` | 报 3 failed：tests/rule-spec.spec.ts 的 `fileNameFor > refuses a name that would leave the target directory`、tests/rule-create.spec.ts 的 `writes nothing when any request in the batch is refused`、`passes every hostile file name through as the same coded refusal` | 同上 |
+| 独占打开（`'wx'`） | 把 `open(item.path, 'wx')` 改成 `open(item.path, 'w')` | **首轮全绿（13 passed / 1 skipped）= 真空白**：`'exists'` 预检在打开之前就挡掉了已存在的目标，唯一能区分这两个标志的符号链接用例在 Windows 上被 `it.runIf(process.platform !== 'win32')` 跳过 | 补一条并发用例（同一路径两次 `createRules`、正文不同，断言恰好一个 ok、另一个 code ∈ {exists, write-failed}、磁盘字节等于赢家的 `renderRuleFile`）后重跑同一变异：1 failed（`lets only one of two concurrent calls create the same file`）；还原后 14 passed / 1 skipped |
+| 新建上限（下界） | 把 `src/rule-create.ts` 的 `if (planned.length >= MAX_CREATE_FILES)` 改成 `>= MAX_CREATE_FILES - 1` | 报 1 failed：`accepts exactly the cap and reads every file back`（:290 期望 `ok` 为 true，实得 false）——先预检、再入列的写法让上限的下界只有这条用例把着 | 逆向 edit 还原，重跑 15 passed / 1 skipped |
+| 新建上限（上界） | 把同一个比较改成 `> MAX_CREATE_FILES` | 报 1 failed：`refuses a batch larger than the cap before writing anything`（:277 期望 `ok` 为 false，实得 true） | 同上 |
+| 回滚目录（漏收） | 删掉 `src/rule-create.ts` 里 `for (const directory of madeDirectories)` 那段 `rmdir` | 报 1 failed：`rolls back the files it made when a later target cannot be created`（`.cursor` 仍在盘上） | 逆向 edit 还原，重跑 16 passed / 1 skipped |
+| 回滚目录（越收） | 把那段改成对自己的落点目录逐个 `rmdir`（不看是不是本次创建） | 报 2 failed：同一条，加 `keeps a directory that was already there when it rolls back`（预先存在的空目录被删掉） | 同上 |
 
 覆盖层那七次证明的是：`off` 的删除语义、scoped-then-bare 的优先级、v1 `disabled` 的迁移、显式按需不被附着升级、客户端副本与宿主 `applyOverride` 的一致、注入列表对停用规则的过滤、以及数组 tier 的守卫，每一条都有一个具名用例在改坏后立刻变红。在此之前覆盖层只有函数级的四态穷举，没有一次「改坏看红」——这正是 2026-12-03 用户追问「破坏测试做过没有」时查出的空白。
+
+最后这十次证明的是：新建模块的三道预检（目标已存在、最近可写祖先、文件名分隔符）与整批回滚、停用行文案各有一个具名用例守着。独占打开那一格是唯一先全绿再变红的：它说明「先预检、再独占打开」这种两步写法里，预检的用例会把打开标志的回归整个盖住，两次调用同时抢一个路径才是这个标志唯一能被观测到的差别——并发用例补上之后，`'wx'` 才第一次由单测而不是交付检查的文本闸门保护。新建上限那两次是上下界各由一条用例把着的例子：32 条通过、33 条被拒，比较符号往任一端挪一格都会有一条具名用例变红。回滚目录那两次是一对反向守卫：少收（留着本次创建的空目录）与越收（删掉原本就在那儿的空目录）各有一条具名用例拦着——后者正是 2026-12-03 真机车道 D 场景首跑发现的差异，修完才写成这组实验。
 
 这七次实验同时是「哪些层真的会拦人」的证据：快照与浏览器两层拦的是渲染与注入正文的逐字节漂移，覆盖率门禁拦的是「新增分支没被任何输入走到」，截断护栏拦的是「保留正文末尾剩下半个代理对」，宿主入口路由拦的是两条端点被写错，客户端插槽门控拦的是「按设置取舍入口」被接反。真机冒烟那一层不靠临时改文件复核：它的对照断言（禁用组必须不含 `<rules>`）与代理对断言都常驻在 `tests/e2e/smoke.mts` 里。超长规则那例的切点位置也有直接证据 —— 在 bundle 的截断点临时插一段标签打印该处码位，真机读回 `Bd83d A78 H7999 E7999`，即上限正好落在高位 0xd83d 与低位 0xde00 之间，而注入块里既没有完整 emoji、也没有孤立高代理。
 

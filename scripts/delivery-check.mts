@@ -205,6 +205,17 @@ console.log('\n════ 6. 只读承诺（代码级）════')
   const writes = ['writeFile', 'mkdir', 'rm(', 'unlink', 'rename']
   const scanWrites = writes.filter((w) => scan.includes(w))
   check('scan.ts 无写入调用', scanWrites.length === 0, scanWrites.join(', '))
+  // The promise is restated, not abandoned: a rule file may be *created* when the
+  // user asks, and is never rewritten afterwards. One module owns creation, and it
+  // opens with 'wx' (O_EXCL), so an occupied destination is a refusal.
+  const create = fs.readFileSync(path.join(ROOT, 'src/rule-create.ts'), 'utf8')
+  check('新建规则只以 wx（O_EXCL）打开', /open\(item\.path, 'wx'\)/.test(create))
+  check('新建模块不追加、不改名、不删除', !/'a'/.test(create) && !/'w'/.test(create) && !/rm\(/.test(create)
+    && /made\.reverse\(\)\.map\(\(path\) => unlink\(path\)\)/.test(create))
+  const callers = fs.readdirSync(path.join(ROOT, 'src'))
+    .filter((f) => f.endsWith('.ts'))
+    .filter((f) => /\b(writeFile|mkdir|unlink|rename)\s*\(/.test(fs.readFileSync(path.join(ROOT, 'src', f), 'utf8')))
+  check('src 下只有 state.ts 与 rule-create.ts 会写盘', callers.sort().join(',') === 'rule-create.ts,state.ts', callers.join(', '))
 }
 
 console.log('\n════ 6b. .agents 来源（Antigravity 约定）════')

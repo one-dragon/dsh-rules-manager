@@ -46,7 +46,7 @@
 
 | 层 | 命令 | 需要 API key | 覆盖的测试 | 断言什么 |
 | --- | --- | --- | --- | --- |
-| 单元 | `npm test`（vitest run） | 否 | tests 下 27 个 `*.spec.ts` / `*.spec.tsx`（include 为 `tests/**/*.spec.{ts,tsx}`） | 纯逻辑用真实输入：parse/classify/globs/budget/render/token-count 走纯函数断言；scan/state/config/attach 用 `mkdtemp` 真实临时夹具跑真 `scanAll` 与真读写；entry/client 用手搭 fake ctx 断言注册与注入决策；panel-ui 用 `renderToStaticMarkup` 断言真实标记 |
+| 单元 | `npm test`（vitest run） | 否 | tests 下 29 个 `*.spec.ts` / `*.spec.tsx`（include 为 `tests/**/*.spec.{ts,tsx}`） | 纯逻辑用真实输入：parse/classify/globs/budget/render/token-count 走纯函数断言；scan/state/config/attach 用 `mkdtemp` 真实临时夹具跑真 `scanAll` 与真读写；entry/client 用手搭 fake ctx 断言注册与注入决策；panel-ui 用 `renderToStaticMarkup` 断言真实标记 |
 | 覆盖率门禁 | `npm run test:coverage`（vitest run --coverage） | 否 | vitest.config.ts 的 per-file 100% 门槛 | 官方第 2 层的落点：未覆盖的行往往就是该死代码；`src/types.ts` 只含类型与模块声明、运行时零字节，显式排除在外；阈值写在 vitest.config.ts，被它挡住的文件不通过就算失败 |
 | 真实项目集成 | `npm run test:integration`（node --experimental-strip-types tests/integration/real-project.mts） | 否 | tests/integration/real-project.mts | 需要一个含真实规则文件的项目（DSH_RULES_PROJECT）；未设置时打印跳过并 exit 0，克隆下来默认是绿的。断言：项目根识别、扫描计数（14 条 / always=1 / requested=7 / manual=6）、`<rules>` 包裹与分区、requested 正文不进块、manual 完全不出现、token 预算，以及 `read_rules` 完整往返（绝对路径 / 文件名 / 规则名 / 不存在 / 批量五路，批量输出含 7 个 `<rule>` 块） |
 | 真机冒烟 | `npm run test:e2e`（node --experimental-strip-types tests/e2e/smoke.mts） | 否（零凭据：本机 OpenAI 兼容 stub 顶替模型） | tests/e2e/smoke.mts 与 tests/e2e/fixture/ | 起真实 DSH 无头会话（真实 Loader 组合，在一次性 DSH_HOME 里装入本仓库），断言只读 stub 记录的请求原文：启用时首个请求含 `<rules>` 与常驻正文、按需规则只给目录行、续跑请求复用同一份块；禁用组全程无 `<rules>`；再跑四例对抗输入（不可读目录、灾难性 glob、空项目、20000 字超长规则）；超长规则那例把 8000 字上限正好顶进 emoji 的代理对中间，断言注入块里既没有完整 emoji、也没有孤立高代理，全车道共 27 项检查 |

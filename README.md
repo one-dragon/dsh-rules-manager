@@ -36,14 +36,14 @@ The bare name `dsh-rules-manager` on npm belongs to an unrelated plugin by anoth
 | | This package | The bare-name package |
 |---|---|---|
 | Where rules live | in the 22 vendor directories they already sit in | in `$DSH_HOME/AGENTS.md` |
-| Writing rule files | never — `state.json` is the only file written | the plugin writes them and keeps backups |
+| Writing rule files | never rewrites one — the wizard can create a new file, and `state.json` is the only other file written | the plugin writes them and keeps backups |
 | Editing | no editor and no slash command: the panel classifies, switches and prices what exists | `/rules` slash commands, custom commands, skill management, execution levels |
 
-Both are DSH plugins about rules. The difference is whether the plugin rewrites your rule files for you or leaves them where they are.
+Both are DSH plugins about rules. The difference is whether the plugin rewrites your rule files for you or leaves them where they are: this one only ever adds a new file, when you ask it to, and never edits one that exists.
 
 ## Supported sources
 
-Read-only, always. Nothing in a third-party directory is ever written.
+Read-only, always: no existing file in a third-party directory is ever written, renamed or deleted. The wizard's **New rule** is the one place anything gets created, and it refuses a destination that already exists.
 
 | Source | User directory | Project directory | Frontmatter read |
 |---|---|---|---|

@@ -36,3 +36,13 @@
 `src/**` 的写入模块与面板接线、`tests/**`、`docs/adr/**`、`docs/work/**`、两份 README、`AGENTS.md`、`scripts/delivery-check.mts`。
 
 ## Comments
+
+### 2026-12-03 lead —— 预检与回滚落地时的两处措辞修正
+
+- 拒绝码 `outside-target` 已退役：`writeTargets` 重算落点、`fileNameFor` 拒绝分隔符与 `..`，构造上写不出落点之外的路径，那段守卫没有任何输入能到达，按覆盖率门禁的哲学删除（`src/rule-create.ts`，见 vitest.config.ts 的注释）。拒绝码集合里不再有 `outside-target`。
+- 回滚失败不再返回拒绝对象：`createRules` 回收失败会让整个调用 reject（`await Promise.all(made.reverse().map((path) => unlink(path)))`）。返回 `{ ok: false }` 会被读成「什么都没写」，而那时磁盘上可能留着半批文件。宿主动作接线按异常处理，不要当作 refusal。
+- 新增用例：`tests/rule-create.spec.ts` 的 `refuses the batch when the nearest ancestor cannot be written`（只读祖先：Windows 的只读属性与 Linux 的 444 都让 `access(W_OK)` 失败，root 用 `it.runIf` 跳过）；回滚用例补了 `refusal.sourceKey === 'agents'`。
+- 回滚现在也收目录：真机车道（`tests/e2e/create-rule.mts` 的 D 场景）首跑时发现整批回滚只 `unlink` 文件，把本次 `mkdir` 出来的空目录留在盘上（`.cursor`、`.cursor/rules`），与「回到调用前」不符。`src/rule-create.ts` 新增 `makeDirectory()`：先沿 `dirname` 向上把每个尚不存在的目录按 deepest-first 记下来，再 `mkdir -p`；回滚时逐层 `rmdir`，非空就吞掉失败（别人往里放了东西时它已经不归本次调用回收了）。两侧各有一条具名用例（`rolls back the files it made…` 断言 `.cursor` 也不在了、`keeps a directory that was already there when it rolls back` 断言预先存在的空目录一个不动）与一次变异实验把着（docs/plugin-testing.md 6.3 的第 23、24 次）。
+- 真机新建车道已就位：`npm run test:e2e:create`（`tests/e2e/create-rule.mts`，同一套 launcher 推导与本地 stub）真会话 4 次、checks 60/60、EXIT=0；场景 A 新建后真会话读到常驻正文与按需目录行、B 跨会话多轮、C 目标已存在 → `exists` 且字节未变、D 整批回滚、E 新建的文件被四态覆盖接管（覆盖成 off 后不出现，回 always 又出现，规则文件字节不变）。
+- **宿主侧 createRules 动作仍未接线**：`src/index.ts` 的写路由目前只认 `previewRule` / `setEntry` / `setSource` / `setRuleState`，所以车道驱动的是 `createRules()` 函数本身。接线完成前，这条车道证明的是模块行为，不是面板按钮。
+- 计数已收尾重算（2026-12-03）：29 个 spec 文件 / 1094 个用例（1093 passed + 1 skipped 符号链接用例），`tests/panel-wizard.spec.tsx` 48 例、`tests/entry.spec.ts` 75 例；全量残留分支 2090/2161（96.71%），语句/行/函数 per-file 100%。
