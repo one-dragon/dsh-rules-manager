@@ -116,10 +116,11 @@
 
 | 层 | 本仓库 | 状态 |
 | --- | --- | --- |
-| 单元 | 26 个 spec 文件 / 947 个用例（面板交互单独一个文件 65 例），skip 与 only 与 todo 命中 0 | 已就位 |
+| 单元 | 26 个 spec 文件 / 971 个用例（面板交互单独一个文件 65 例），skip 与 only 与 todo 命中 0 | 已就位 |
 | 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 1462/1495（97.79%，33 处未覆盖），逐条定性见下 | 已就位 |
 | 真实项目集成 | npm run test:integration（真实项目 + 真实规则文件，无 key，未设置 DSH_RULES_PROJECT 时自跳过） | 已就位 |
 | 真机冒烟（零凭据） | npm run test:e2e：真 Loader 装配 + 本地 OpenAI 兼容 stub，断言只读 stub 记录的请求原文；超长规则那例把截断点顶进代理对中间，断言块里没有半个 emoji | 已就位（27/27） |
+| 真机冒烟：覆盖层（零凭据） | npm run test:e2e:override：同一个本地 stub 与真无头会话，逐档写覆盖（跟随文件 / 常驻 / 按需 / 停用）后断言模型实际收到的注入块；另有一条以另一种拼法写覆盖键、一条中途改 `state.json` 后由 `--session-id` 接管会话的用例。要桌面 launcher，只在本机跑，不进 CI | 已就位（56/56） |
 | 真机冒烟（带 key 真模型） | npm run test:e2e:live：真模型跑一句可外部核验的任务，再解压会话持久化文件验证注入落地。已对本机自建网关（`LIVE_BASE_URL` + `LIVE_MODEL`，凭据走 `LIVE_KEY_ENV` 指定的变量名）实跑，14/14 通过；覆盖形态取自官方 packages/llm/llm-pi-ai/README.md 的 hand-declared gateway 示例 | 已就位 |
 | 录制会话快照 | npm run test:snapshot：录一次真机会话，比对注入正文与规范化 state.json；改一个字符即 exit 1 | 已就位（18/18） |
 | 真浏览器快照 | npm run test:browser：无头 Edge 伺服真实 lib/client.js 渲染面板，六份快照（初次渲染、Global 页签、eta 开关、设置页入口、侧边栏入口、空工作区变体），逐字节比对存档快照 | 已就位（32/32） |
@@ -161,7 +162,7 @@
 
 ### 6.3 故意注入回归看红的实测清单
 
-官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面七次实验都是 2026-11-27 当场做的：先改一处，看它变红，再还原，并核对文件 revision 与实验前逐字相同。
+官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面十四次实验分两批：前七次是 2026-11-27 当场做的；后七次是 2026-12-03 为 0.2.0 的规则状态覆盖层补做的，在基于 `162f6cf` 的临时 `git worktree` 里跑，主工作区（以及当时正在跑真机会话测试的队友）未被改动。每次都是先改一处、看它变红、再还原，并核对工作区改动数回到 0。
 
 | 层 | 改了什么 | 观察到的红色 | 还原 |
 | --- | --- | --- | --- |
@@ -172,6 +173,15 @@
 | 截断护栏（safeSlice） | 把 `src/budget.ts` 的两处截断点从 `safeSlice(...)` 改回裸 `slice` | `npx vitest run` 报 1 failed / 24 passed 文件、3 failed / 897 passed 用例：`applyBudget drops the half pair at every cut position`（`expected true to be false`）、`applyBudget shortens the body when the cap splits a pair`（期望 `abc`、实得 `abc\uFFFD`）与 `consumeOutputBudget drops the half pair at every cut position`。`scripts/delivery-check.mts` 同时报 `BAD [文本检查] 两处截断都走 safeSlice` 与「终检：1 处问题」 | 两处都改回 `safeSlice` 后 25 个文件 / 900 个用例全过，revision 与实验前相同（83827446 开头） |
 | 宿主入口路由 | 把 `src/index.ts` 第二条 `fetch.register` 的 `path` 由 `ENTRY_ROUTE` 改成 `ENTRY_ROUTE + 'x'` | `npx vitest run tests/routes.spec.ts tests/entry.spec.ts` 报 2 files failed、5 failed / 69 passed，输出 `expected '/api/rules-manager/entry.jsonx' to be '/api/rules-manager/entry.json'` 与四条路由映射不等的断言 | 改回 `ENTRY_ROUTE` 后两个文件全过，revision 与实验前相同（59b953dd 开头） |
 | 客户端插槽门控 | 把 `src/client/index.tsx` 的 `ENTRY_HIDES` 两行映射对调 | **首版断言全绿（223 passed）** —— 门控那条用例只数 `disposed.length === 2`，剪掉哪一对都满足 | 夹具改成按插槽名记录 disposer（`disposed.push(String(definition['name']))`），断言写成 `['main', 'sidebar.panellist']` 这样的名字集合后，同一次对调立刻 2 failed / 47 passed；还原后 49 passed |
+| 覆盖解析（`off` 语义） | 把 `src/rule-state.ts` 的 `applyOverride` 里 `if (override === 'off') return null` 改成返回 `{ ...rule, type: 'manual', enabled: true }` | `npx vitest run tests/rule-state.spec.ts` 报 3 failed：`applyOverride — four states against three file states > always in the file x pin off`、`> requested in the file x pin off`、`> disabled in its own frontmatter x pin off` | 逆向编辑还原，`git status --porcelain` 为空 |
+| 覆盖解析（tier 优先级） | 把 `overrideFor` 的 scoped 分支由 `state.overrides[scopedKey(key, scope)]` 改成 `state.overrides[key]` | 报 3 failed：`overrideFor > reads the scoped map when the tier has one, never the bare key`、`overrideFor > treats an empty scoped map as a decision, not as a fallback`、`withOverride > clears one path, keeping the tier and never reviving the bare key` | 同上 |
+| state 读取（数组 tier） | 去掉 `readOverrides` 的 tier 守卫里刚加上的 `Array.isArray(value)` | `tests/state.spec.ts` 报 2 failed：`hostile state.json on the v2 read path > drops a tier that is an array, like any other non-object`、`> does not let an array-valued scoped tier shadow the legacy bare key` | 还原后该文件 37/37 通过 |
+| state 读取（v1 迁移） | 把 `readDisabled(candidate.disabled)` 改成 `readDisabled(undefined)` | `tests/state.spec.ts` 报 2 failed：`state v2 migration > turns every v1 disabled path into an off override and leaves the rest alone`、`> drops unusable keys and values instead of trusting them` | 同上 |
+| 附着过滤 | 把 `withoutDemanded` 的函数体换成 `return attached` | `tests/entry.spec.ts` 报 1 failed：`apply — a touched file makes a file-scoped rule resident > does not let a touch promote a rule the user pinned to on-demand` | 同上 |
+| 客户端 / host 对拍 | 把 `src/client/group.ts` 的 `outcomeOf` 里 `!sourceOn ? 'source' :` 这一臂去掉 | `tests/gaps.spec.ts` 报 2 failed：`optimistic — the four-state action > keeps a source that is switched off in charge of the row`、`> agrees with the host's own resolution for every pin against every file state` | 同上 |
+| 注入列表 | 把 `src/index.ts` 的 `buildEntry` 里 `applyOverride` 的过滤换成 `rules.push(rule)` | `tests/entry.spec.ts` 报 2 failed：`apply — the host route that feeds the browser panel > never injects a state-disabled rule, even though the panel still lists it`、`apply — a touched file makes a file-scoped rule resident > injects a file-disabled rule once the user pins it to always` | 同上 |
+
+覆盖层那七次证明的是：`off` 的删除语义、scoped-then-bare 的优先级、v1 `disabled` 的迁移、显式按需不被附着升级、客户端副本与宿主 `applyOverride` 的一致、注入列表对停用规则的过滤、以及数组 tier 的守卫，每一条都有一个具名用例在改坏后立刻变红。在此之前覆盖层只有函数级的四态穷举，没有一次「改坏看红」——这正是 2026-12-03 用户追问「破坏测试做过没有」时查出的空白。
 
 这七次实验同时是「哪些层真的会拦人」的证据：快照与浏览器两层拦的是渲染与注入正文的逐字节漂移，覆盖率门禁拦的是「新增分支没被任何输入走到」，截断护栏拦的是「保留正文末尾剩下半个代理对」，宿主入口路由拦的是两条端点被写错，客户端插槽门控拦的是「按设置取舍入口」被接反。真机冒烟那一层不靠临时改文件复核：它的对照断言（禁用组必须不含 `<rules>`）与代理对断言都常驻在 `tests/e2e/smoke.mts` 里。超长规则那例的切点位置也有直接证据 —— 在 bundle 的截断点临时插一段标签打印该处码位，真机读回 `Bd83d A78 H7999 E7999`，即上限正好落在高位 0xd83d 与低位 0xde00 之间，而注入块里既没有完整 emoji、也没有孤立高代理。
 
