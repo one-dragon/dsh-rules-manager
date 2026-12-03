@@ -2,7 +2,7 @@
 
 Slug: `new-rule-wizard`
 
-状态：可行性分析完成（2026-12-03）。**第一段（生成 + 复制）可以直接开工；第二段（插件直接新建）会改变仓库的只读承诺，等用户点头**，见「等用户定」。
+状态：可行性分析完成，三条决定已由用户拍板（2026-12-03，见「用户已定」）。**第一段（生成 + 复制）在做；第二段（插件直接新建）已获准，按 ticket 顺序排在生成侧之后。**
 
 ## Problem Statement
 
@@ -37,7 +37,7 @@ Slug: `new-rule-wizard`
 | S1 | `description` + `alwaysApply` | `alwaysApply: true` + `description` | `description` | `alwaysApply: false`（且**不能**带 description） | codebuddy、cursor、trae、trae-cn |
 | S2 | `trigger` + `description` | `trigger: always_on` | `trigger: model_decision` | `trigger: manual` | agents、antigravity、devin、windsurf、qoder、qoder-cn |
 | S3 | `name` + `description` + `alwaysApply` | `name` + `description` + `alwaysApply: true` | `name` + `description` | `name` + `alwaysApply: false` | continue |
-| S4 | `paths` | 无 frontmatter | `description`（要厂商真加载还需 `paths: <glob>`） | `alwaysApply: false` | claude、cline |
+| S4 | `paths`（YAML 列表） | 无 frontmatter | `paths:` + 每行一个带引号的 glob（必填） | 不可表达 | claude、cline |
 | S5 | `applyTo` | 没有文档化的键 | `applyTo: <glob>` | 无 frontmatter | copilot |
 | S6 | `inclusion` | `inclusion: always` | `inclusion: fileMatch` + `fileMatchPattern` | `inclusion: manual` | kiro |
 | S7 | `type`（Augment 拼写） | `type: always_apply` | `type: agent_requested` | `type: manual` | augment（用户级恒常驻） |
@@ -45,7 +45,7 @@ Slug: `new-rule-wizard`
 | S9 | 无词表（纯 markdown） | 整篇正文即规则，无 `---` 围栏 | 不可表达 | 不可表达 | roo、junie、amazonq、tabnine、lingma |
 | S10 | `type: always \| requested \| manual` | 变体 | 变体 | 变体 | 不是独立来源：`.codebuddy/rules` 里的内网版 family |
 
-依据：`README.md:48-74`、`src/parse.ts:286-400`、`src/classify.ts:38-170`、`src/scan.ts:44-371`。
+依据：`README.md:48-74`、`src/parse.ts:286-400`、`src/classify.ts:38-170`、`src/scan.ts:44-371`。有争议或有坑的几行单独核过厂商页面：S2 的 devin / windsurf 有 `trigger: always_on | glob | model_decision | manual`（https://docs.devin.ai/desktop/devin-local/customizations）；S4 的 claude 与 cline 只文档化 `paths` 这个 YAML 列表、没有 `alwaysApply`，也没有「手动」这种文件状态（https://docs.claude.com/en/docs/claude-code/memory、https://docs.cline.bot/features/cline-rules）——写一个厂商不认的键会得到一个「看着像手动、其实开新会话就常驻」的文件，所以 S4 只给常驻与按需两档；S5 的 copilot 用 `applyTo`（https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions）；S8 的 aiassistant 页面的正文只讲 IDE 的 Rule type 控件，但该页发布的示例规则文件带 `type: always on` 与 `pattern`（`src/classify.ts:53-67`、`src/parse.ts:368-374`），本仓库按示例文件读，向导也按示例文件写。
 
 **不能当独立文件新建的落点（单文件根）**：devin `~/.devin/global_rules.md` 与 `<project>/.devin/global_rules.md`、windsurf `~/.codeium/windsurf/memories/global_rules.md` / `.windsurf/global_rules.md` / `.windsurfrules`、copilot 的 `copilot-instructions.md`、augment `user-guidelines.md` / `.augment-guidelines`、roo `.roorules`。文件根本身就是一个整条约定，扫到即整文件读、恒定常驻（`src/types.ts:123-134`、`src/scan.ts:651-659`）——「新增一条」在这里只能往共享文件里追加，性质与新建不同（见「等用户定」第 2 条）。
 
@@ -64,11 +64,23 @@ Slug: `new-rule-wizard`
 - 需要一份新 ADR（`docs/adr/0002-*.md`）显式取代 0001 里被否的那条选项，并把「新建 ≠ 改写」的理由写下来。
 - 建议的新闸门（比口号可测）：① `scan.ts` 仍不得有任何写调用（原样保留）；② 规则文件的写路径只允许出现在新的写入模块里，且必须以 `flag: 'wx'`（O_EXCL）打开；③ 交付检查断言该模块里没有 `'w'` / `'a'` 打开规则文件、没有 `unlink` / `rename` / `rm`；④ 测试断言「目标已存在 → 拒绝且字节不变」。
 
-## 等用户定
+## 用户已定（2026-12-03）
 
-1. **第二段做不做、承诺怎么重述。** 建议措辞：「从不改写你已有的规则文件；只有你在向导里点下新建时，插件才会在你选定的目录创建一个新文件，重名即拒绝。」哪句不对请直接指。
-2. **单文件根要不要支持「追加」**（把规则块拼进 `global_rules.md` 这类共享文件）。我建议**不做**：追加是修改已有文件，性质与新建不同，收益（少数几家旧约定）不值这个风险；这几家只给「复制块 + 显示目录」。
-3. **默认值**：落点默认 `.agents/rules`、默认项目级、默认档位**按需**（成本更低，符合「先写下来、需要时再加载」），默认文件名 `名称.md`（清洗掉路径分隔符、`..`、Windows 保留名与超长）。
+1. **第二段做，承诺按建议重述**（用户原话：「第一点我认同」）。措辞照用：「从不改写你已有的规则文件；只有你在向导里点下新建时，插件才会在你选定的目录创建一个新文件，重名即拒绝。」—— ADR 0002、两份 README、AGENTS.md 与交付检查都按这句改。
+2. **单文件根不追加**（见下节）。那几家只给「复制内容 + 复制路径 + 显示目录」，插件不碰共享文件。
+3. **默认值采纳，但文件名可在插件里改**（用户原话：「可以在插件里改规则文件命吧」）。表单给一个可编辑的文件名输入框，默认取标题；插件负责规范化与校验，扩展名按落点强制（`.agents` / Claude 等 `.md`、Cursor 强制 `.mdc`、Copilot 的 instructions 目录强制 `.instructions.md`），用户改名后若扩展名不被该落点接受，就地报错，而不是静默生成一个读不到的文件。
+
+### 什么是单文件根（回答「第二点我没看到这个是啥」）
+
+22 种约定里多数是「一个目录，目录里一个文件一条规则」。有 6 家不是：它们把某条约定固定成**一个具名文件**，文件名本身就是声明的一部分 ——
+
+- Devin / Windsurf 前身：`~/.devin/global_rules.md`、`<project>/.devin/global_rules.md`（永远生效）
+- Windsurf (legacy)：`~/.codeium/windsurf/memories/global_rules.md`、`<project>/.windsurf/global_rules.md`、`<project>/.windsurfrules`
+- GitHub Copilot：用户级与 `<project>/.github/copilot-instructions.md`
+- Augment Code：`~/.augment/user-guidelines.md`、`<project>/.augment-guidelines`
+- Roo Code：`<project>/.roorules`（`.roo/rules` 目录的后备）
+
+这类文件被扫描时是**整文件当一条规则**读、恒定常驻。所以在它们身上「新建一条规则」不是一个动作：新内容只能**追加进那个已有内容的文件**。追加 = 修改你已有的文件（还可能改坏别人写进去的字），与「新建一个属于你的新文件」不是一回事，所以不做；这几家在向导里只出「复制内容 + 显示目录」，你自己粘。
 
 ## Testing Decisions
 

@@ -5,7 +5,7 @@
  * host bundle is built for Node, and pulling the browser entry in for two
  * symbols would drag React and every component into it.
  */
-import type { Diagnostic, RuleType } from './types.ts'
+import type { Diagnostic, RuleScope, RuleType } from './types.ts'
 import type { RuleOverride } from './rule-state.ts'
 
 /**
@@ -370,3 +370,98 @@ export type RulesAction =
   // No key and no scope: the location is one setting for the whole panel, not a
   // per-source switch, so it cannot borrow the guards the other two share.
   | { readonly action: 'setEntry'; readonly location: RulesEntryLocation }
+
+/**
+ * The generation families the new-rule wizard renders through.
+ *
+ * Nine families cover all 22 conventions: the members of one family share a
+ * frontmatter vocabulary and the same three state spellings, so one renderer
+ * serves them all (docs/work/new-rule-wizard/spec.md:37-46). The scan table
+ * records where a source lives, not which family it renders through, so
+ * src/rule-spec.ts keeps a separate key-to-family map.
+ */
+export type RuleWriteFamily = 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9'
+
+/** One convention the wizard can generate for, as the panel lists it. */
+export interface RuleWriteSource {
+  readonly key: string
+  readonly label: string
+  readonly family: RuleWriteFamily
+  /** Whether the convention has any home-directory location. */
+  readonly userScoped: boolean
+  /** Whether the convention has any project location. */
+  readonly projectScoped: boolean
+}
+
+/**
+ * One place a generated rule file could go.
+ *
+ * A `directory` target may hold a new file the wizard names. A `file` target
+ * is a single-file root: the convention reads that whole file as one always-on
+ * rule (src/scan.ts:651-659), so new text could only be appended to what is
+ * already there, and the wizard offers copy actions instead
+ * (docs/work/new-rule-wizard/spec.md:50, :73-101).
+ */
+export interface RuleWriteTarget {
+  readonly sourceKey: string
+  readonly label: string
+  readonly family: RuleWriteFamily
+  readonly scope: RuleScope
+  /** Absolute directory, or the absolute path of the single file. */
+  readonly path: string
+  readonly kind: 'directory' | 'file'
+  /**
+   * The tail appended when the user gives no extension: `.md`, Cursor's
+   * `.mdc` (src/scan.ts:62-71), or Copilot's `.instructions.md`
+   * (src/scan.ts:213-233).
+   */
+  readonly extension: string
+  /** A filename suffix the convention additionally requires, if it has one. */
+  readonly suffix?: string
+  /** Extensions the source accepts, read straight from `SOURCES`. */
+  readonly extensions: readonly string[]
+  /** False for a single-file root, whose text is shared with every rule in it. */
+  readonly canCreateStandalone: boolean
+  /** Why no standalone file can be created, when `canCreateStandalone` is false. */
+  readonly reason?: string
+}
+
+/** The states a target can express, in the order the panel offers them. */
+export type RuleWriteStates = readonly RuleType[]
+
+/** What the wizard form holds while a rule is being composed. */
+export interface RuleDraft {
+  /** The rule title; also the default file name. */
+  readonly name: string
+  readonly description: string
+  readonly body: string
+  readonly state: RuleType
+  /** The glob for the families whose state is carried by a pattern. */
+  readonly glob?: string
+  /** The edited file name; when absent the draft's name is normalized. */
+  readonly fileName?: string
+}
+
+/** Why a proposed file name was refused. */
+export type RuleFileNameError =
+  | 'empty'
+  | 'separator'
+  | 'hidden-name'
+  | 'parent-directory'
+  | 'reserved-name'
+  | 'too-long'
+  | 'extension'
+  | 'read-only-root'
+
+/**
+ * The normalized file name, or a coded reason the panel can word.
+ *
+ * The code travels separately from the message so the browser can choose its
+ * own wording; `message` is a readable fallback for hosts that show the raw
+ * string, and the wizard never silently rewrites an extension the target would
+ * not read (docs/work/new-rule-wizard/spec.md:67-71).
+ */
+export type RuleFileNameResult =
+  | { readonly ok: true; readonly fileName: string }
+  | { readonly ok: false; readonly code: RuleFileNameError; readonly message: string }
+

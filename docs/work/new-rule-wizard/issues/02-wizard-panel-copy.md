@@ -27,3 +27,8 @@
 `src/client/**`、`locale/*.json`（如需）、`tests/panel-*.spec.tsx`、`tests/browser/**`、`scripts/panel-shot.mts`、`docs/panel.png`、`docs/panel-dark.png`。**不要碰** `src/rule-spec.ts`（01 的范围，缺什么报给 lead）、`src/state.ts`、`scripts/delivery-check.mts`、两份 README。
 
 ## Comments
+
+- 2026-12-03 lead 定契约（实现前先读）：**向导数据一律由宿主侧算好、随面板 payload 下发，客户端只渲染。** 原因：`src/rule-spec.ts` 要从 `src/scan.ts` 的 `SOURCES` 派生落点，而 `src/scan.ts` 顶层 import `node:fs/promises`、`node:path`、`node:os`；客户端产物 `lib/client.js` 是 platform browser，一旦 import `rule-spec.ts` 就会把 node 内置模块拖进去。所以：`writeSources()` / `writeTargets()` / `availableStates()` / `renderRuleFile()` / `fileNameFor()` 的**调用与结果都在宿主**（`src/index.ts` 的 `toRow`/`applyAction` 那条通道），payload 里给出「可写的来源、每个落点的绝对路径与扩展名、可用档位」；预览与文件名校验走一个新动作（形如 `previewRule`，宿主回传逐字节内容或 `RuleFileNameError`），沿用现有 send/applyAction，不要新开 IPC。
+- 落点、扩展名、档位这三样必须来自 01 的模块，客户端不得再抄一份表——面板与宿主不一致时会生成读不到的文件。
+- `action: 'reveal'` 的 spike 结论写回本文件：拿不到 `SessionOpenWorkspacePathRequest` 就只保留「复制路径」，别用 `file://` 之类的旁路。
+- 界面文案走 `src/client/index.tsx` 里的 `TEXT`，与四态控件同源；不要新增 locale 条目（`locale/*.json` 只有 title/description/detail 三个 catalog 字段）。

@@ -302,9 +302,11 @@ export const SOURCES: readonly RuleSource[] = [
   {
     // https://www.jetbrains.com/help/ai-assistant/configure-project-rules.html -
     // "you can manually create the .aiassistant/rules folder in the project root
-    // and add a .md file there". Project rules only, and the page documents no
-    // frontmatter vocabulary, so the source is read whole like the other
-    // plain-markdown conventions.
+    // and add a .md file there". Project rules only. The page's prose describes
+    // the rule type as an IDE control, but the example rule file it publishes
+    // carries `type: always on` beside a `pattern` (src/classify.ts:53-67), so
+    // a file with no such field is read whole like the other plain-markdown
+    // conventions.
     key: 'aiassistant', label: 'JetBrains AI Assistant',
     docs: 'https://www.jetbrains.com/help/ai-assistant/configure-project-rules.html',
     projectDir: '.aiassistant/rules',
