@@ -162,7 +162,7 @@
 
 ### 6.3 故意注入回归看红的实测清单
 
-官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面二十四次实验分三批：前七次是 2026-11-27 当场做的；中间七次是 2026-12-03 为 0.2.0 的规则状态覆盖层补做的，在基于 `162f6cf` 的临时 `git worktree` 里跑，主工作区（以及当时正在跑真机会话测试的队友）未被改动；最后十次是 2026-12-03 为新建规则向导补做的，在基于 `141b54e` 的第二个 `git worktree`（`D:/tmp-dshrm/mutant-create`）里跑。每次都是先改一处、看它变红、再还原，并核对工作区改动数回到 0。
+官方第 40 行要求护栏必须能红（A guard only guards if the regression fails it）。下面二十八次实验分三批：前七次是 2026-11-27 当场做的；中间七次是 2026-12-03 为 0.2.0 的规则状态覆盖层补做的，在基于 `162f6cf` 的临时 `git worktree` 里跑，主工作区（以及当时正在跑真机会话测试的队友）未被改动；最后十四次是 2026-12-03 为新建规则向导补做的，前十个在基于 `141b54e` 的第二个 `git worktree`（`D:/tmp-dshrm/mutant-create`）里跑，最后四个在基于 `ab050a0` 的第三个（`D:/tmp-dshrm/mutant-wizard`）里跑，动的是宿主路由与面板派生。每次都是先改一处、看它变红、再还原，并核对工作区改动数回到 0。
 
 | 层 | 改了什么 | 观察到的红色 | 还原 |
 | --- | --- | --- | --- |
@@ -190,10 +190,14 @@
 | 新建上限（上界） | 把同一个比较改成 `> MAX_CREATE_FILES` | 报 1 failed：`refuses a batch larger than the cap before writing anything`（:277 期望 `ok` 为 false，实得 true） | 同上 |
 | 回滚目录（漏收） | 删掉 `src/rule-create.ts` 里 `for (const directory of madeDirectories)` 那段 `rmdir` | 报 1 failed：`rolls back the files it made when a later target cannot be created`（`.cursor` 仍在盘上） | 逆向 edit 还原，重跑 16 passed / 1 skipped |
 | 回滚目录（越收） | 把那段改成对自己的落点目录逐个 `rmdir`（不看是不是本次创建） | 报 2 failed：同一条，加 `keeps a directory that was already there when it rolls back`（预先存在的空目录被删掉） | 同上 |
+| 宿主路由（新建被拒的形状） | 把 `src/index.ts` 的 `if (!result.ok) return jsonResponse({ ...(await snapshot(state, requested)), refusal: result.refusal })` 里的 `refusal` 去掉 | `npx vitest run tests/entry.spec.ts` 报 2 failed / 73 passed：`apply — the host route that feeds the browser panel > refuses the whole batch when a destination exists, leaving it and state.json untouched`、`> answers an empty batch by code and a malformed one as a route error` | 逆向 edit 还原，重跑 75/75 |
+| 宿主路由（项目层落点） | 把新建分支的 `{ projectRoot: entry?.projectRoot ?? null }` 改成 `{ projectRoot: null }` | 同文件 2 failed / 73 passed：`> creates the previewed rule on disk with wx, leaves state.json alone, and rescans`、`> refuses the whole batch when a destination exists, leaving it and state.json untouched` | 同上 |
+| 面板派生（可表达的档位） | 把 `src/client/index.tsx` 的 `sharedStates(directories)` 换成 `['always', 'requested', 'off']` | `npx vitest run tests/panel-wizard.spec.tsx` 报 2 failed / 46 passed：`wizardCandidates: the batch table the browser derives > greys a convention out with the reason the host would refuse it for`、`NewRuleWizard: the batch it will create > sends one request per ticked convention, each carrying its own state` | 同上 |
+| 面板勾选（防御性写法，**保持全绿**） | 把勾选框的 `checked={candidate.reason === null && extra.includes(candidate.key)}` 里的 `candidate.reason === null &&` 去掉 | 48 例全过：同一行上的 `disabled={candidate.reason !== null}` 已经把「被置灰却仍被勾上」这个状态挡在交互之外，单测构造不出该输入。这一格因此不是空白而是冗余防线；要让它是可观测的，得连 `disabled` 一起去掉 | 逆向 edit 还原，重跑 48/48 |
 
 覆盖层那七次证明的是：`off` 的删除语义、scoped-then-bare 的优先级、v1 `disabled` 的迁移、显式按需不被附着升级、客户端副本与宿主 `applyOverride` 的一致、注入列表对停用规则的过滤、以及数组 tier 的守卫，每一条都有一个具名用例在改坏后立刻变红。在此之前覆盖层只有函数级的四态穷举，没有一次「改坏看红」——这正是 2026-12-03 用户追问「破坏测试做过没有」时查出的空白。
 
-最后这十次证明的是：新建模块的三道预检（目标已存在、最近可写祖先、文件名分隔符）与整批回滚、停用行文案各有一个具名用例守着。独占打开那一格是唯一先全绿再变红的：它说明「先预检、再独占打开」这种两步写法里，预检的用例会把打开标志的回归整个盖住，两次调用同时抢一个路径才是这个标志唯一能被观测到的差别——并发用例补上之后，`'wx'` 才第一次由单测而不是交付检查的文本闸门保护。新建上限那两次是上下界各由一条用例把着的例子：32 条通过、33 条被拒，比较符号往任一端挪一格都会有一条具名用例变红。回滚目录那两次是一对反向守卫：少收（留着本次创建的空目录）与越收（删掉原本就在那儿的空目录）各有一条具名用例拦着——后者正是 2026-12-03 真机车道 D 场景首跑发现的差异，修完才写成这组实验。
+最后这十四次证明的是：新建模块的三道预检（目标已存在、最近可写祖先、文件名分隔符）与整批回滚、停用行文案各有一个具名用例守着。独占打开那一格是唯一先全绿再变红的：它说明「先预检、再独占打开」这种两步写法里，预检的用例会把打开标志的回归整个盖住，两次调用同时抢一个路径才是这个标志唯一能被观测到的差别——并发用例补上之后，`'wx'` 才第一次由单测而不是交付检查的文本闸门保护。新建上限那两次是上下界各由一条用例把着的例子：32 条通过、33 条被拒，比较符号往任一端挪一格都会有一条具名用例变红。回滚目录那两次是一对反向守卫：少收（留着本次创建的空目录）与越收（删掉原本就在那儿的空目录）各有一条具名用例拦着——后者正是 2026-12-03 真机车道 D 场景首跑发现的差异，修完才写成这组实验。最后四次补的是宿主与面板的接缝：拒绝对象被悄悄摘掉 `refusal`、新建分支丢掉 `projectRoot`、面板把某个约定不能表达的档位也列出来，三处各有具名用例变红；唯一保持全绿的是勾选框上那句冗余判断——它与同一行的 `disabled` 说的是同一件事，交互上走不到，属于不必要但无害的第二道防线，记在这里是为了不让它冒充一条已被验证的护栏。
 
 这七次实验同时是「哪些层真的会拦人」的证据：快照与浏览器两层拦的是渲染与注入正文的逐字节漂移，覆盖率门禁拦的是「新增分支没被任何输入走到」，截断护栏拦的是「保留正文末尾剩下半个代理对」，宿主入口路由拦的是两条端点被写错，客户端插槽门控拦的是「按设置取舍入口」被接反。真机冒烟那一层不靠临时改文件复核：它的对照断言（禁用组必须不含 `<rules>`）与代理对断言都常驻在 `tests/e2e/smoke.mts` 里。超长规则那例的切点位置也有直接证据 —— 在 bundle 的截断点临时插一段标签打印该处码位，真机读回 `Bd83d A78 H7999 E7999`，即上限正好落在高位 0xd83d 与低位 0xde00 之间，而注入块里既没有完整 emoji、也没有孤立高代理。
 
