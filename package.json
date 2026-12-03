@@ -79,6 +79,7 @@
     "test:integration": "node --experimental-strip-types tests/integration/real-project.mts",
     "test:e2e": "node --experimental-strip-types tests/e2e/smoke.mts",
       "test:e2e:override": "node --experimental-strip-types tests/e2e/override-state.mts",
+      "test:e2e:create": "node --experimental-strip-types tests/e2e/create-rule.mts",
     "test:bench": "node --experimental-strip-types tests/bench/bench.mts",
     "test:e2e:live": "node --experimental-strip-types tests/e2e/live-model.mts",
     "test:snapshot": "node --experimental-strip-types tests/snapshot/session.snapshot.mts",
