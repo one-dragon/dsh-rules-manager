@@ -3,6 +3,32 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-03
+
+Third release, published to npm on 2026-12-03. The read-only promise keeps its letter and gains one verb: the plugin could read rule files and write `state.json`, and now it can also create a rule file - the one it composed with you, in a directory a convention you chose actually reads.
+
+### Added
+
+- **A wizard that creates a new rule file.** The panel's second half: pick a convention, a tier, and one of the states that convention can express, name the file, and the panel shows the exact bytes it would write and every path it would write them to. From there you can copy the text and create the file yourself, or let the plugin create it. The generation half (`src/rule-spec.ts`) knows what each of the 22 conventions reads and how each of the nine write families spells a state; the wizard's table is composed on the host and shipped with the document, because the browser bundle cannot reach a module that reads the filesystem.
+
+- **Three states a new rule can be created in, and only the ones the file can express.** *Always*, *On demand* and *Disabled* - the last one written as `enabled: false`, which the parser already understood. *Manual* is deliberately not offered: a file cannot be created so that the agent may never load it, and disabling is what that means in practice. Each convention offers only its own vocabulary: the markdown families that scope by `paths:` get always-or-on-demand, copilot's instruction *directory* gets on-demand-or-disabled, and the five pure-markdown families get *always* alone.
+
+- **`src/rule-create.ts`, the plugin's second and last write path.** It only ever creates: every destination is opened with `'wx'` (`O_EXCL`), so a file that exists is refused rather than truncated. The whole batch is prechecked before anything is opened, one refusal writes nothing at all, a failure midway removes the files *and the directories* the call created, and if even that rollback fails the call rejects instead of reporting a tidy "nothing was written". Destinations are recomputed from the same tables the preview used, and file names pass through the same `fileNameFor` the preview does, so a caller's path is never trusted.
+
+- **"Show in the file manager."** When the host can reveal a workspace path, a created file offers that; when it cannot, the button is absent and the path is copied instead.
+
+### Changed
+
+- **The read-only promise is restated around creation.** It now reads: no existing file in a third-party directory is ever written, renamed or deleted; the wizard's *New rule* is the one place anything is created, and it refuses a destination that already exists. Both READMEs, `AGENTS.md` and `docs/adr/0002-rule-creation.md` say it, and three new delivery checks keep it (`'wx'` only, no append/rename/delete, and `state.json` plus `rule-create.ts` as the only files under `src/` that write at all).
+
+### Notes
+
+- **Single-file roots are out of the wizard entirely.** Ten destinations (`.windsurfrules`, `.roorules`, `copilot-instructions.md` and friends) are one named file that *is* the whole agreement. They are not offered, not greyed out and not appended to: a rule the wizard creates is always a file of its own, in a directory a convention reads.
+
+- **A real-session lane proves creation lands in what the model sees.** `npm run test:e2e:create` creates in real headless sessions against a local stub, then asserts the injected block: the body of an always-on file, the index line of an on-demand one, a batch refused as a whole when the destination exists, a mid-batch failure that leaves no file *and no directory*, and a created file whose state is then pinned through the override layer. 60 checks, no credentials, `SKIPPED` with exit 0 when no launcher is available. Test-only.
+
+- **The new seams are guarded by tests that fail when they are broken.** 48 panel cases and a host-route sweep that previews every convention and tier byte for byte; `docs/plugin-testing.md` §6.3 now lists 28 mutation experiments, the last four covering this feature's seams - a refusal that loses its code, a create branch that forgets the project root, a panel that offers a state the convention cannot express, and one green one recorded as a redundant guard rather than a proven one.
+
 ## [0.2.1] - 2026-12-03
 
 Patch release. Both fixes are about a `state.json` somebody edited by hand: the file is the one thing a user is invited to open, and two shapes of it used to be read in a way nobody asked for.
