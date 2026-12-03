@@ -1,6 +1,6 @@
 # Release 与收录台账
 
-最后核对：2026-12-02（Asia/Shanghai）。数字与链接都是当场实测的响应，不是回忆。
+最后核对：2026-12-03（Asia/Shanghai）。数字与链接都是当场实测的响应，不是回忆。
 
 这个文件回答三件事：发布进行到哪一步、还剩哪些对外动作、下一版什么时候发。它记录**状态**，不是 spec；一旦某个条目变成要动代码的工作，就按 `docs/agents/issue-tracker.md` 拆成 `issues/NN-<slug>.md`，这里只留指针。
 
@@ -11,6 +11,9 @@
 | npm 发布 0.2.0 | 2026-12-02 18:54（Asia/Shanghai）上线 | https://www.npmjs.com/package/@one-dragon/dsh-rules-manager ，`dist-tags.latest` = 0.2.0（0.1.0 于 2026-12-01 首发） |
 | git tag v0.2.0 | 已推 | `git push origin v0.2.0`；上一版 v0.1.0 |
 | GitHub Release v0.2.0 | 已建 | https://github.com/one-dragon/dsh-rules-manager/releases/tag/v0.2.0 |
+| npm 发布 0.2.1 | 待发（本地已就绪，`package.json` 已是 0.2.1） | 两条修复与真机车道见本表最后一行；发布后把这一格改成上线时间 |
+| git tag v0.2.1 | 待推 | 同上 |
+| GitHub Release v0.2.1 | 待建 | 同上 |
 | 收录：awesome-dsh-plugin（26k★） | 已合并 | PR #20392 squash 为 `d8aa362b`，条目在 README 第 8153 行 |
 | 收录：同一列表的卡片图标 | 等 check 与合并 | https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/20450 ，+1 行 |
 | 收录：beancookie/awesome-dsh-plugin | 等 review | https://github.com/beancookie/awesome-dsh-plugin/pull/328 |
@@ -21,7 +24,8 @@
 | 本地 tracker | rule-state-override：01、02、03 已完成，04 待用户定 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
 | 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文已按 0.2.0 重写为 `draft-juejin.v2.md`（2,238 汉字、4 张 raw 图、文末 AIGC 声明；43 处 `文件:行` 引用已逐条回仓库核对）；四张图走 raw 链接，面板图取 `docs/panel*.png` |
 | 发布物可用性 | 已实测（2026-12-02） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config` |
-| 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`） | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0 |
+| 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`）；2026-12-03 补测与数组 tier 加固 | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0。2026-12-03 用户追问「多轮 + 穷举 + 破坏 + 真机是否都测过」，核查后补齐：破坏性输入（`tests/state.spec.ts` 的 hostile 段）与七次覆盖层变异实验（`docs/plugin-testing.md` 6.3）进仓库；`readOverrides`/`readDisabled` 现在只认纯对象，数组 tier 一律丢弃；路径键改为按规范化拼法存储与查找（真机跨拼法写入仍生效）。两条修复与真机车道随 0.2.1 发布，文案已写进 `CHANGELOG.md`。
+
 
 ## 待办与「什么时候做」
 
@@ -34,6 +38,7 @@
 | 5 | 自建插件索引 | 未定 | 等有人问，或社区列表不够用 | 见「迷雾」 |
 | 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**稿已按 0.2.0 重写（v3），等用户过目** | 过目后粘 `D:/tmp-dshrm/promo/POST-dsh-discussion.v3.md` 的标题与正文 | Discussions 插件专区里出现该主题 |
 | 7 | 规则状态覆盖层进 0.2.0 | 已完成（2026-12-02） | — | 面板能改四态且规则文件零改写；npm latest = 0.2.0，tag 与 Release 齐 |
+| 8 | 覆盖层的补测与一处加固 | 能 | 与下一个版本一起走（补测本身不触发发版，数组 tier 的修复算面向用户的修复） | 真机会话、破坏性输入与七次变异实验进 `docs/plugin-testing.md`；下一版 CHANGELOG 记入 row 24 里那条候选文案；`npm run check` 全绿 |
 
 下一次核对：2026-12-09。
 

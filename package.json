@@ -1,6 +1,6 @@
 {
   "name": "@one-dragon/dsh-rules-manager",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DSH Rules Manager — load and manage cross-agent rule files (.codebuddy / .cursor / .claude) as always-on, on-demand, or disabled",
   "license": "MIT",
   "author": "one-dragon <774986587@qq.com> (https://github.com/one-dragon)",

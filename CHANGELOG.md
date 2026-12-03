@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-03
+
+Patch release. Both fixes are about a `state.json` somebody edited by hand: the file is the one thing a user is invited to open, and two shapes of it used to be read in a way nobody asked for.
+
+### Fixed
+
+- **An array where a tier belongs is now read as if that tier were absent.** The guard only asked whether the value was an object, and `typeof [] === 'object'`, so an array passed it: an empty array stood in for the stored decision that `{}` is - silencing a legacy bare pin for the same path - while an array holding a legal state fabricated an override under the index `"0"`, a key no absolute path can ever match. Both are dropped now, exactly like every other non-object tier, and the legacy `disabled` list is read under the same rule. Nothing in the plugin writes an array; only a hand-edited or damaged file can hold one.
+
+- **A pin is one entry per file, whatever spelling of the path wrote it.** The path was used as the key verbatim, and one file has several spellings on a normal machine: the panel sends the path the scan resolved, while a hand-edited file - or a second tool - may carry the same file with a different case, `\` instead of `/`, a doubled separator or a `./` segment. Those wrote and looked up different keys, so the pin silently did nothing. Keys are now folded on the way in and on the way out (separators normalized, case folded on Windows only), the raw spelling is still accepted when reading a file 0.2.0 wrote, and a write drops any equivalent spelling it replaces, so a cleared pin cannot come back through the spelling the user never saw. Aliases that resolve to a *different* string - 8.3 short names, symlinks - are still two keys; the spec says so out loud.
+
+### Notes
+
+- **The override layer now has a real-session lane.** `npm run test:e2e:override` drives real headless DSH sessions against a local OpenAI-compatible stub, writes pins (including one under a second spelling of the path), and asserts what the model actually received in each case - a baseline, each pin, and a session that adopts an earlier one after the state file changed underneath it. It needs no credentials, and prints `SKIPPED` with exit 0 when no launcher is available. Test-only; no runtime behaviour.
+
 ## [0.2.0] - 2026-12-02
 
 Second release, published to npm on 2026-12-02. It adds one layer of user control: a single rule's state can now be pinned from the panel, without the plugin ever writing a rule file.
