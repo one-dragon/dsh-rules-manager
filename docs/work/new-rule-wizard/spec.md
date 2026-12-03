@@ -1,0 +1,89 @@
+# Spec: 新建规则向导
+
+Slug: `new-rule-wizard`
+
+状态：可行性分析完成（2026-12-03）。**第一段（生成 + 复制）可以直接开工；第二段（插件直接新建）会改变仓库的只读承诺，等用户点头**，见「等用户定」。
+
+## Problem Statement
+
+用户想新建一条规则时的现状（原话见 m02537）：得自己找到那个工具的项目目录或用户目录，自己想文件名，自己写 frontmatter —— 而 22 种 agent 约定的字段名和三态取值几乎每三家就不一样（`alwaysApply` / `trigger` / `inclusion` / `type` / `applyTo` / 有些约定干脆没有词）。写错不报错，只是静默不生效：`.agents/rules` 少了 `trigger` 直接被判为非规则（`src/classify.ts:147-156`），Cursor 目录里放 `.md` 被忽略（`src/scan.ts:56-59`），Copilot 的 `.github/instructions/` 里文件名不以 `.instructions.md` 结尾同样被忽略（`src/types.ts:137-143`、`README.md:74`）。
+
+用户还要求写入时能**按同类规格分组多选**：同一条规则想同时落到几个字段词相同的工具目录下，不该重复填表。
+
+## Solution
+
+分两段，承诺边界不同。
+
+**第一段：生成 + 复制（不改承诺，可先做）**
+面板里给一个「新建规则」入口：先选约定（默认 `.agents`），按该约定的词表渲染表单（名称 / 用途 / 正文 / 档位 / 可选 glob），实时预览**将生成的完整文件**（落点绝对路径 + 逐字节内容），再给三个动作：复制内容、复制路径、在文件管理器里显示目标目录。用户自己粘贴保存。这一段的承诺一个字都不用改 —— 插件仍然不写任何规则文件。
+
+**第二段：插件直接新建（改承诺，等用户定）**
+在第一段的表单上多两个选择：落点（当前项目 / 全局）与多选（按生成家族分组）；确认后由宿主新建文件。硬约束（不可配置）：只新建、**绝不覆盖**（目标已存在一律拒绝，用 `wx` 打开）、**绝不修改**任何已有文件的字节、不删不移、写前把全部目标预检一遍，任一不可写就整体不写。
+
+**为什么第二段不等于「毁掉只读承诺」**：`docs/adr/0001-rule-state-overrides.md:26` 否掉的是「直接改写规则文件」——每次开关都替你重写已有文件并留备份的那条路。用户设想的是另一件事：他明确点了「新建」，插件才写一个**新的**文件，且永不回头动它。承诺该据此重述，而不是继续写「绝不写入任何第三方目录」（`README.zh-CN.md:48`）——那句话在第二段落地后就是假的。
+
+## 可行性结论（逐条回答 m02537）
+
+1. **先选工具、默认推荐 `.agents`** —— 可行，默认也站得住。`.agents` 是 22 种里唯一的非厂商标准（DSH 共享 agents 根，`src/scan.ts:86-94`、`README.md:54`），不绑定任何一家 IDE。两条硬约束：它的扫描是**平坦**的（`flat: true`，`src/scan.ts:94`），写进 `.agents/rules/<子目录>/` 的文件永远不会被读到，必须落在根级；它是**严格来源**（`requiresTrigger`），生成内容必须带 `trigger:`，否则整条被丢弃。好消息：它与 antigravity / devin / windsurf / qoder 同属一个生成家族（S2），同一份内容能直接落到这几家。
+2. **按该工具规格渲染表单** —— 可行。数据就是一张 22 行表，按「同一份输入生成的 frontmatter 逐字节相同」归成 **9 个家族 + 1 个内网变体**（见下表）。表单字段由家族决定，落点由来源决定。
+3. **直接写入（全局 / 当前项目）** —— 技术上没有拦路虎（宿主已有 `writeState` 那样的原子写与 symlink 守卫可照搬），成本全在承诺与闸门上（见「对只读承诺的影响」）。
+4. **复制，让用户自己去建** —— 可行，且**完全不碰承诺**。仓库今天没有任何剪贴板实现（全仓只有两处无关的 `navigator.` 命中），需要新写：`navigator.clipboard.writeText` 为主，`<textarea readonly>` + `document.execCommand('copy')` 兜底。「在文件管理器里显示」有官方 seam：`SessionOpenWorkspacePathRequest` 支持 `action: 'reveal'`（`docs/subsystems/session.zh.md:843`），另有 `workspacePathApplications({ path })`（:845）。这套 API 在官方文档里成立，但**本插件客户端能否调用还没验证** —— ticket 02 先用一个 spike 探明，探不到就退化成「复制路径」。
+5. **分组多选** —— 可行，但多选要被两道筛子过滤，否则会给出点不动的选项：**档位**（S9 的五个纯 markdown 约定只能常驻；S5 Copilot 没有文档化的常驻键）与**落点**（junie / amazonq / tabnine / continue / lingma / aiassistant 没有用户级；trae-cn / qoder-cn / antigravity 没有项目级，它们的项目级目录属于 trae / qoder / agents）。UI 上按家族分组勾选，缺档位或缺落点的成员置灰并写原因。
+
+## 逐来源的写入规格
+
+| 家族 | 词表 | 常驻 | 按需 | 手动 | 成员 |
+| --- | --- | --- | --- | --- | --- |
+| S1 | `description` + `alwaysApply` | `alwaysApply: true` + `description` | `description` | `alwaysApply: false`（且**不能**带 description） | codebuddy、cursor、trae、trae-cn |
+| S2 | `trigger` + `description` | `trigger: always_on` | `trigger: model_decision` | `trigger: manual` | agents、antigravity、devin、windsurf、qoder、qoder-cn |
+| S3 | `name` + `description` + `alwaysApply` | `name` + `description` + `alwaysApply: true` | `name` + `description` | `name` + `alwaysApply: false` | continue |
+| S4 | `paths` | 无 frontmatter | `description`（要厂商真加载还需 `paths: <glob>`） | `alwaysApply: false` | claude、cline |
+| S5 | `applyTo` | 没有文档化的键 | `applyTo: <glob>` | 无 frontmatter | copilot |
+| S6 | `inclusion` | `inclusion: always` | `inclusion: fileMatch` + `fileMatchPattern` | `inclusion: manual` | kiro |
+| S7 | `type`（Augment 拼写） | `type: always_apply` | `type: agent_requested` | `type: manual` | augment（用户级恒常驻） |
+| S8 | `type: always on` + `pattern` | `type: always on` | `pattern: <glob>`（+ description） | 没有文档化的键 | aiassistant |
+| S9 | 无词表（纯 markdown） | 整篇正文即规则，无 `---` 围栏 | 不可表达 | 不可表达 | roo、junie、amazonq、tabnine、lingma |
+| S10 | `type: always \| requested \| manual` | 变体 | 变体 | 变体 | 不是独立来源：`.codebuddy/rules` 里的内网版 family |
+
+依据：`README.md:48-74`、`src/parse.ts:286-400`、`src/classify.ts:38-170`、`src/scan.ts:44-371`。
+
+**不能当独立文件新建的落点（单文件根）**：devin `~/.devin/global_rules.md` 与 `<project>/.devin/global_rules.md`、windsurf `~/.codeium/windsurf/memories/global_rules.md` / `.windsurf/global_rules.md` / `.windsurfrules`、copilot 的 `copilot-instructions.md`、augment `user-guidelines.md` / `.augment-guidelines`、roo `.roorules`。文件根本身就是一个整条约定，扫到即整文件读、恒定常驻（`src/types.ts:123-134`、`src/scan.ts:651-659`）——「新增一条」在这里只能往共享文件里追加，性质与新建不同（见「等用户定」第 2 条）。
+
+**其他落点限制**：
+- 项目级需要 `.git`：`findProjectRoot` 向上找最近含 `.git` 的祖先，找不到返回 null，项目根全部不参与扫描（`src/scan.ts:714-732`、`:485-488`）→ 只能给用户级，或让用户挑目录。
+- `resolveRoots` 只保留磁盘上**已存在**的根（`src/scan.ts:474-481`）→ 新建目录后要等下一次扫描才在面板里出现（会话内扫描缓存 5 秒，`RESCAN_INTERVAL_MS`）。
+- `roo` 的按模式目录 `.roo/rules-{modeSlug}` 没建模、slug 不可枚举 → 不提供（`src/scan.ts:150-154`）。
+- `codebuddy-intranet` 不是来源；`antigravity` / `trae-cn` / `qoder-cn` 的项目级归 `agents` / `trae` / `qoder`（`src/types.ts:59-61`、`src/scan.ts:275-286`、`:314-323`）。
+- copilot 的目录还要过后缀筛（`*.instructions.md`）；cursor 只收 `.mdc`。
+
+## 对只读承诺的影响（第二段落地前必须改完）
+
+- `scripts/delivery-check.mts:586` 用正则断言宿主里不出现「写规则文件」的形状；`:204` 要求 `scan.ts` 里至少四处 `mutable: false`；`:205-207` 要求 `scan.ts` 不出现 `writeFile`/`mkdir`/`rm`/`unlink`/`rename`；`:579-584` 要求写操作只走 `writeState`。
+- 五处 `source.mutable === false` 断言：`tests/agents-standard.spec.ts:86`、`:99`、`tests/rules-sources.spec.ts:272`、`tests/scan.spec.ts:166`、`:383`。
+- 文案：`README.zh-CN.md:39`（对比表「是否改写规则文件：从不」）、`:42`、`:48`（「始终只读，绝不写入任何第三方目录」）、`:254`；`README.md:42`、`:46`（Read-only, always）、`:190-198`；`AGENTS.md` 硬性约定第一条；`docs/adr/0001-rule-state-overrides.md:26` 与 `:42`。
+- 需要一份新 ADR（`docs/adr/0002-*.md`）显式取代 0001 里被否的那条选项，并把「新建 ≠ 改写」的理由写下来。
+- 建议的新闸门（比口号可测）：① `scan.ts` 仍不得有任何写调用（原样保留）；② 规则文件的写路径只允许出现在新的写入模块里，且必须以 `flag: 'wx'`（O_EXCL）打开；③ 交付检查断言该模块里没有 `'w'` / `'a'` 打开规则文件、没有 `unlink` / `rename` / `rm`；④ 测试断言「目标已存在 → 拒绝且字节不变」。
+
+## 等用户定
+
+1. **第二段做不做、承诺怎么重述。** 建议措辞：「从不改写你已有的规则文件；只有你在向导里点下新建时，插件才会在你选定的目录创建一个新文件，重名即拒绝。」哪句不对请直接指。
+2. **单文件根要不要支持「追加」**（把规则块拼进 `global_rules.md` 这类共享文件）。我建议**不做**：追加是修改已有文件，性质与新建不同，收益（少数几家旧约定）不值这个风险；这几家只给「复制块 + 显示目录」。
+3. **默认值**：落点默认 `.agents/rules`、默认项目级、默认档位**按需**（成本更低，符合「先写下来、需要时再加载」），默认文件名 `名称.md`（清洗掉路径分隔符、`..`、Windows 保留名与超长）。
+
+## Testing Decisions
+
+- 规格模块：每个家族一条 golden（同一份输入逐字节断言生成的头）；22 个来源逐个断言落点、扩展名/后缀与档位可得性（S9 只给常驻、S5 无常驻、六个来源无用户级……）。
+- 冲突与越界：目标已存在 → 拒绝；文件名含路径分隔符 / `..` / Windows 保留名 / 超长 → 拒绝；项目根为 null 时不给项目级。
+- 预检原子性：多目标里有一个不可写 → 全部不写，磁盘字节不变。
+- 真机：复用 `tests/e2e/override-state.mts` 那套无头会话 + stub，新建一条规则 → 开一个新会话 → 断言注入块里出现它（这是唯一能证明「向导写的东西真会被 agent 读到」的方式）。
+- 只读承诺的回归：第二段落地后，交付检查必须仍然拒绝「写已有规则文件」的任何形状。
+
+## 不做
+
+- 编辑 / 删除已有规则文件；追加进单文件根；读写 `.agents/rules.json` 注册表（`src/scan.ts:82-83` 明说不读它）；`roo` 的 mode 目录；让用户任意指定落点（只在我们能证明会被扫描的根里写）。
+
+## 依据
+
+- 逐来源表格：`src/scan.ts:44-371`（`SOURCES`）、`README.md:48-74`、`src/parse.ts:286-400`、`src/classify.ts:38-170`、`src/types.ts:118-197`。
+- 能力：`docs/subsystems/session.zh.md:843-845`（`SessionOpenWorkspacePathRequest` 的 `action: 'reveal'`）。
+- 承诺：`docs/adr/0001-rule-state-overrides.md:26,42`、`README.md:42-46`、`README.zh-CN.md:39-48,254`、`AGENTS.md`、`scripts/delivery-check.mts:204,579-586`。
