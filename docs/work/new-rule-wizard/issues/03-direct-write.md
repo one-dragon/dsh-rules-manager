@@ -15,7 +15,8 @@
 - 预检全部目标，任一不可写就整体不写；写后回报创建的文件，并给出「在文件管理器里显示」。
 - 项目级只写进 `findProjectRoot` 找到的根；找不到就不给项目级选项。
 - 按生成家族分组多选；缺档位或缺落点的成员置灰并写原因。
-- 单文件根（`global_rules.md`、`.windsurfrules`、`copilot-instructions.md`、`.augment-guidelines`、`.roorules`）不进候选列表：它们只能追加进共享文件，本轮不做（见 spec 的「什么是单文件根」）。
+- 单文件根（`global_rules.md`、`.windsurfrules`、`copilot-instructions.md`、`.augment-guidelines`、`.roorules`）不进候选列表：它们只能追加进共享文件，整类不做（2026-12-03 用户决定，连「置灰 + 复制」的次等入口也不要；见 spec 的「单文件根是什么，为什么不做」）。
+- 档位只有常驻 / 按需 / 停用（停用 = 文件里一行 `enabled: false`），「手动」不是可新建的档位。
 
 ## 必须同时改的
 

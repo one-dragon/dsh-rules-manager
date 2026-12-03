@@ -2,17 +2,18 @@
  * Where a generated rule file goes, what it may say, and its exact bytes.
  *
  * The new-rule wizard's first half is pure text. Given a convention and a tier,
- * this module answers the absolute destination, which of the three rule states
- * that destination can express, the bytes to paste, and whether a proposed file
- * name is usable. It never opens a file for writing: the plugin's read-only
- * promise (see the repository AGENTS.md) still holds, and the write path is a
- * separate, later ticket (docs/work/new-rule-wizard/issues/03-direct-write.md).
+ * this module answers the absolute destination, which of the three creation
+ * states (always / requested / off) that destination can express, the bytes to
+ * paste, and whether a proposed file name is usable. It never opens a file for
+ * writing: the plugin's read-only promise (see the repository AGENTS.md) still
+ * holds, and the write path is a separate, later ticket
+ * (docs/work/new-rule-wizard/issues/03-direct-write.md).
  *
  * Destinations are read out of `SOURCES` (src/scan.ts:44-371) rather than
  * copied, so a convention that moves its directory moves this module with it.
  * The one table written by hand is the family map below, because the scan table
  * records where a source lives, not the frontmatter vocabulary it shares with
- * its siblings (docs/work/new-rule-wizard/spec.md:37-46).
+ * its siblings (docs/work/new-rule-wizard/spec.md, "写入家族").
  */
 import { join } from 'node:path'
 import { SOURCES } from './scan.ts'
@@ -39,8 +40,9 @@ const BACKSLASH = String.fromCharCode(92)
 /** The state sets the three vocabularies can express; shared so calls allocate none. */
 const ALWAYS: RuleWriteStates = ['always']
 const ALWAYS_REQUESTED: RuleWriteStates = ['always', 'requested']
-const REQUESTED_MANUAL: RuleWriteStates = ['requested', 'manual']
-const ALL_STATES: RuleWriteStates = ['always', 'requested', 'manual']
+const REQUESTED_OFF: RuleWriteStates = ['requested', 'off']
+const ALWAYS_OFF: RuleWriteStates = ['always', 'off']
+const ALL_STATES: RuleWriteStates = ['always', 'requested', 'off']
 
 /**
  * Which generation family each source renders through.
@@ -110,30 +112,30 @@ function familyOf(source: RuleSource): RuleWriteFamily {
   return FAMILY_OF_SOURCE[source.key]!
 }
 
-/** Whether the convention has any home-directory location at all. */
+/**
+ * Whether the convention has a home-directory *directory* at all.
+ *
+ * Only the directory fields count: a convention whose only home-directory
+ * location is a single-file root (Windsurf's
+ * `~/.codeium/windsurf/memories/global_rules.md`) has no user-tier target the
+ * wizard could write into, and `writeSources` must not advertise one.
+ */
 function hasUserTier(source: RuleSource): boolean {
-  return (
-    source.userPath !== undefined ||
-    (source.userPaths !== undefined && source.userPaths.length > 0) ||
-    (source.userFiles !== undefined && source.userFiles.length > 0)
-  )
+  return source.userPath !== undefined || (source.userPaths?.length ?? 0) > 0
 }
 
-/** Whether the convention has any project location at all. */
+/** Whether the convention has a project *directory* at all; same rule as above. */
 function hasProjectTier(source: RuleSource): boolean {
-  return (
-    source.projectDir !== undefined ||
-    (source.projectDirs !== undefined && source.projectDirs.length > 0) ||
-    (source.projectFiles !== undefined && source.projectFiles.length > 0)
-  )
+  return source.projectDir !== undefined || (source.projectDirs?.length ?? 0) > 0
 }
 
 /**
  * Every convention the wizard can generate for, in scan order.
  *
- * `userScoped` and `projectScoped` are computed from the same fields
- * `writeTargets` walks, so the list the panel shows and the targets the wizard
- * offers cannot disagree.
+ * `userScoped` and `projectScoped` are computed from the same directory
+ * fields `writeTargets` walks, so the list the panel shows and the targets the
+ * wizard offers cannot disagree — a source that has no directory in a tier
+ * reports that tier as unscoped rather than offering an empty list.
  */
 export function writeSources(): readonly RuleWriteSource[] {
   return SOURCES.map((source) => ({
@@ -190,40 +192,9 @@ function directoryTarget(
     family,
     scope,
     path,
-    kind: 'directory',
     extension: suffix ?? (source.extensions.includes('.md') ? '.md' : source.extensions[0]!),
     suffix,
     extensions: source.extensions,
-    canCreateStandalone: true,
-  }
-}
-
-/**
- * A single-file root: the one named file a convention reads as a whole rule.
- *
- * `SOURCES` declares these in `userFiles` / `projectFiles`, and the scan reads
- * them whole and always-on (src/scan.ts:651-659). Adding a rule there means
- * appending to a file every rule in the convention shares, which this wizard
- * deliberately does not do (docs/work/new-rule-wizard/spec.md:50, :73-101).
- */
-function fileTarget(
-  source: RuleSource,
-  family: RuleWriteFamily,
-  scope: RuleScope,
-  path: string,
-): RuleWriteTarget {
-  const dot = path.lastIndexOf('.')
-  return {
-    sourceKey: source.key,
-    label: source.label,
-    family,
-    scope,
-    path,
-    kind: 'file',
-    extension: dot < 0 ? '.md' : path.slice(dot),
-    extensions: source.extensions,
-    canCreateStandalone: false,
-    reason: '单文件根：该文件本身就是整条约定，新规则只能追加进去，不能另建文件',
   }
 }
 
@@ -237,6 +208,12 @@ function fileTarget(
  * offers exactly what the scan would read back. Paths in both tiers are
  * absolute, because the user tier resolves through the home directory and the
  * project tier through the root.
+ *
+ * Only directories are returned. The single-file roots a convention declares in
+ * `userFiles` / `projectFiles` are read whole and always-on by the scan
+ * (src/scan.ts:651-659), so a rule added there could only be appended to text
+ * every rule in that convention shares; the wizard creates independent rules
+ * instead (docs/work/new-rule-wizard/spec.md, "为什么不支持单文件根").
  *
  * A `sourceKey` no convention uses returns nothing; the caller words that case.
  */
@@ -255,66 +232,64 @@ export function writeTargets(
       if (declared === undefined) continue
       targets.push(directoryTarget(source, family, scope, resolveDeclared(declared, env)))
     }
-    for (const declared of source.userFiles ?? []) {
-      targets.push(fileTarget(source, family, scope, resolveDeclared(declared, env)))
-    }
     return targets
   }
   if (projectRoot === null) return []
   for (const declared of projectDirectories(source)) {
     targets.push(directoryTarget(source, family, scope, join(projectRoot, declared)))
   }
-  for (const declared of source.projectFiles ?? []) {
-    targets.push(fileTarget(source, family, scope, join(projectRoot, declared)))
-  }
   return targets
 }
 
 /**
- * The rule states this target can actually express, in panel order.
+ * The creation states this target can express, in panel order.
+ *
+ * `off` is the same one-row spelling everywhere — `enabled: false` — because
+ * that is the key this plugin's parser reads (src/parse.ts:311) and the one
+ * CodeBuddy's own `.mdc` files already carry. A vendor that does not know the
+ * key may still load the file in its own editor; the promise this row makes is
+ * about what DSH injects, and the panel says so next to the choice.
  *
  * The exclusions are the point of the family table
- * (docs/work/new-rule-wizard/spec.md:37-46):
+ * (docs/work/new-rule-wizard/spec.md, "写入家族"):
  *
- * - A single-file root is read as one always-on rule, so it has no other state
- *   (src/scan.ts:651-659).
- * - The pure-markdown conventions (family S9: roo, junie, amazonq, tabnine,
- *   lingma) document no frontmatter vocabulary at all, which is why their
- *   sources carry `emptyRuleType: 'always'` and an empty file derives always
- *   (src/scan.ts:155-172, :234-244, :245-256, :257-266, :297-307, and the
- *   derivation at src/parse.ts:387-401).
- * - Claude Code and Cline (S4) document one key, `paths`, and no manual state:
- *   a rule without it is loaded at launch and a rule with it is path-scoped
- *   (https://docs.claude.com/en/docs/claude-code/memory,
- *   https://docs.cline.bot/features/cline-rules).
+ * - The pure-markdown conventions (family S9: roo's directory, junie, amazonq,
+ *   tabnine, lingma) document no frontmatter vocabulary at all, which is why
+ *   their sources carry `emptyRuleType: 'always'` and an empty file derives
+ *   always (src/scan.ts:155-172, :234-244, :245-256, :257-266, :297-307, and the
+ *   derivation at src/parse.ts:387-401). A fence written into one of those files
+ *   would be read as rule text by the vendor, so they are always-on only.
  * - Copilot (S5) documents no always-on key for a rules directory: a file there
  *   is either requestable through `applyTo` or carries no frontmatter
  *   (src/scan.ts:200-233).
- * - JetBrains AI Assistant (S8) documents `pattern` for a requestable rule and
- *   `type: always on` for the constant one (src/scan.ts:303-319).
  * - Augment's user tier ignores frontmatter and is always_apply
- *   (src/scan.ts:350-369, src/types.ts:178-187), so one state exists there.
+ *   (src/scan.ts:350-369, src/types.ts:178-187), so it offers always or off —
+ *   `enabled` is not a state key and stays readable there.
+ *
+ * Claude Code and Cline (S4) document `paths` and nothing else — a rule without
+ * it is loaded at launch, a rule with it is path-scoped
+ * (https://docs.claude.com/en/docs/claude-code/memory,
+ * https://docs.cline.bot/features/cline-rules) — which is why their `always`
+ * renders as no frontmatter at all, and the rest of the families take all three.
  */
 export function availableStates(target: RuleWriteTarget): RuleWriteStates {
-  if (target.kind === 'file') return ALWAYS
   if (target.family === 'S9') return ALWAYS
-  if (target.family === 'S4') return ALWAYS_REQUESTED
-  if (target.family === 'S5') return REQUESTED_MANUAL
-  if (target.family === 'S8') return ALWAYS_REQUESTED
-  if (target.family === 'S7' && target.scope === 'user') return ALWAYS
+  if (target.family === 'S5') return REQUESTED_OFF
+  if (target.family === 'S7' && target.scope === 'user') return ALWAYS_OFF
   return ALL_STATES
 }
 
 /**
  * The exact bytes of the rule file for this target and draft.
  *
- * A directory target's file is its frontmatter fence followed by the body; a
- * single-file root and a family with no vocabulary are the body alone, because
- * writing a fence there would either be appended to shared text or earn the
- * agent's "requested rule without a description" style of diagnostic
- * (src/parse.ts:404-406, :354-361). Rows are emitted in the order the vendor's
+ * The file is its frontmatter fence followed by the body, except where the
+ * family has no fence to write: a family with no vocabulary (S9) and the
+ * always-on forms that are spelled as silence (S4, Augment's user tier) are the
+ * body alone, because a fence there would either be read as rule text by the
+ * vendor or earn the agent's "tier overridden" style of diagnostic
+ * (src/parse.ts:354-361, :387-401). Rows are emitted in the order the vendor's
  * own examples show, and a row a state cannot be expressed without throws
- * instead of writing a file the agent will not load.
+ * instead of writing a file the agent will not load (src/parse.ts:404-406).
  */
 export function renderRuleFile(target: RuleWriteTarget, input: RuleDraft): string {
   if (!availableStates(target).includes(input.state)) {
@@ -326,7 +301,6 @@ export function renderRuleFile(target: RuleWriteTarget, input: RuleDraft): strin
         availableStates(target).join(' / '),
     )
   }
-  if (target.kind === 'file') return input.body
   const rows = frontmatterRows(target, input)
   if (rows.length === 0) return input.body
   return ['---', ...rows, '---', ''].join(NEWLINE) + input.body
@@ -339,9 +313,11 @@ export function renderRuleFile(target: RuleWriteTarget, input: RuleDraft): strin
  * `alwaysApply` (S1), `trigger` (S2), `name` + `alwaysApply` (S3),
  * `paths` (S4), `applyTo` (S5), `inclusion` +
  * `fileMatchPattern` (S6), `type` (S7), `type: always on` + `pattern` (S8),
- * and nothing at all for S9. The vocabulary is
- * docs/work/new-rule-wizard/spec.md:37-46 and, for the spellings this plugin
- * reads back, src/parse.ts:280-298, :326-335, :368-374.
+ * and nothing at all for S9. `off` is the same `enabled: false` row for every
+ * family — no state key is added beside it, so a file created as 停用 differs
+ * from the same file created as 常驻 by exactly that one row. The vocabulary is
+ * docs/work/new-rule-wizard/spec.md, "写入家族", and, for the spellings this
+ * plugin reads back, src/parse.ts:280-298, :326-335, :368-374.
  */
 function frontmatterRows(target: RuleWriteTarget, input: RuleDraft): readonly string[] {
   switch (target.family) {
@@ -350,13 +326,13 @@ function frontmatterRows(target: RuleWriteTarget, input: RuleDraft): readonly st
         return [...optionalRow('description', input.description), 'alwaysApply: true']
       }
       if (input.state === 'requested') return [requiredRow('description', input.description, target)]
-      return ['alwaysApply: false']
+      return ['enabled: false']
     case 'S2':
       if (input.state === 'always') return ['trigger: always_on']
       if (input.state === 'requested') {
         return ['trigger: model_decision', ...optionalRow('description', input.description)]
       }
-      return ['trigger: manual']
+      return ['enabled: false']
     case 'S3':
       if (input.state === 'always') {
         return [
@@ -371,7 +347,7 @@ function frontmatterRows(target: RuleWriteTarget, input: RuleDraft): readonly st
           requiredRow('description', input.description, target),
         ]
       }
-      return [requiredRow('name', input.name, target), 'alwaysApply: false']
+      return ['enabled: false']
     case 'S4':
       // Claude Code and Cline carry the conditional state in a `paths` list and
       // document nothing else: "Rules without paths frontmatter are loaded at
@@ -384,10 +360,11 @@ function frontmatterRows(target: RuleWriteTarget, input: RuleDraft): readonly st
       // `availableStates` refuses the third state rather than writing a file the
       // convention would load anyway.
       if (input.state === 'always') return []
+      if (input.state === 'off') return ['enabled: false']
       return pathsRows(input.glob ?? '', target)
     case 'S5':
       if (input.state === 'requested') return [requiredRow('applyTo', input.glob ?? '', target)]
-      return []
+      return ['enabled: false']
     case 'S6':
       if (input.state === 'always') return ['inclusion: always']
       if (input.state === 'requested') {
@@ -396,18 +373,20 @@ function frontmatterRows(target: RuleWriteTarget, input: RuleDraft): readonly st
           requiredRow('fileMatchPattern', input.glob ?? '', target),
         ]
       }
-      return ['inclusion: manual']
+      return ['enabled: false']
     case 'S7':
       // Augment's user tier is always_apply whatever the file says
       // (src/scan.ts:350-369, src/types.ts:178-187), and declaring a type there
       // would earn a "tier overridden" diagnostic (src/parse.ts:354-361), so the
-      // user tier renders as plain markdown.
+      // user tier renders as plain markdown. The stop row is not a state key, so
+      // it is the one row that tier still carries.
+      if (input.state === 'off') return ['enabled: false']
       if (target.scope === 'user') return []
       if (input.state === 'always') return ['type: always_apply']
-      if (input.state === 'requested') return ['type: agent_requested']
-      return ['type: manual']
+      return ['type: agent_requested']
     case 'S8':
       if (input.state === 'always') return ['type: always on']
+      if (input.state === 'off') return ['enabled: false']
       return [requiredRow('pattern', input.glob ?? '', target), ...optionalRow('description', input.description)]
     case 'S9':
       return []
@@ -480,14 +459,11 @@ function scalar(value: string): string {
  * entry whose name starts with a dot, src/scan.ts:617, so a hidden rule would
  * be written and never read back), no Windows device name, and no more than one
  * path component's worth of characters. The extension is forced per target
- * (docs/work/new-rule-wizard/spec.md:67-71): an extension the target would not
+ * (docs/work/new-rule-wizard/spec.md, "落点与文件名"): an extension the target would not
  * read is refused with a message instead of being rewritten behind the user's
  * back.
  */
 export function fileNameFor(target: RuleWriteTarget, input: RuleDraft): RuleFileNameResult {
-  if (target.kind === 'file') {
-    return invalid('read-only-root', '「' + target.path + '」是单文件根，不能新建独立文件')
-  }
   const raw = scalar(input.fileName ?? input.name)
   if (raw === '') return invalid('empty', '文件名为空')
   if (raw.includes('/') || raw.includes(BACKSLASH)) {

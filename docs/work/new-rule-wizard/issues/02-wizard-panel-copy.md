@@ -32,3 +32,4 @@
 - 落点、扩展名、档位这三样必须来自 01 的模块，客户端不得再抄一份表——面板与宿主不一致时会生成读不到的文件。
 - `action: 'reveal'` 的 spike 结论写回本文件：拿不到 `SessionOpenWorkspacePathRequest` 就只保留「复制路径」，别用 `file://` 之类的旁路。
 - 界面文案走 `src/client/index.tsx` 里的 `TEXT`，与四态控件同源；不要新增 locale 条目（`locale/*.json` 只有 title/description/detail 三个 catalog 字段）。
+- 2026-12-03 lead 补充契约（用户 m02676 决定后）：档位选项是 `'always' | 'requested' | 'off'`（常驻 / 按需 / 停用），来自 01 的 `availableStates(target)`；**没有「手动」这个可新建的档位**，S9 的五个纯 markdown 约定只能选常驻。停用在生成的文件里就是一行 `enabled: false`，界面要同时说明「建好之后可以在这一行的四态控件里改成按需或停用，那只写 state.json」。落点列表只有目录型：单文件根不出现、不置灰、不追加。`RuleWriteTarget` 的 `kind` / `canCreateStandalone` / `reason` 三个字段已经删掉，不要再用。

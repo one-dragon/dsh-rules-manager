@@ -21,7 +21,7 @@
 | 收录：TimeMachineLab/awesome-deepseek-harness-zh | 等 review | https://github.com/TimeMachineLab/awesome-deepseek-harness-zh/pull/8 |
 | 收录：Herdeny/awesome-dsh-plugins-2026 | 阻塞 | 自荐要一条独立热度证据，目前没有，见下表第 3 行 |
 | 仓库自身 | 干净 | main 已推送、工作区无改动、stash 0 条、CI 绿、stars 0 / forks 0 |
-| 本地 tracker | rule-state-override：01、02、03 已完成，04 已交给 new-rule-wizard 的 spec | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
+| 本地 tracker | rule-state-override：01、02、03 已完成，04 已交给 new-rule-wizard 的 spec；new-rule-wizard：spec 与 01/02/03 已建，01 已实现（`d15c071`）并按用户决定改建完，02 在跑，03 等用户点头 | file-scoped-attachment 的 01 已于 2026-12-02 验收为 `resolved`；本特性宿主 `a55d4a3`、面板 `8c5a354`、文档随 0.2.0 发布 |
 | 对外稿件 | 首发帖已按 0.2.0 重写成 v3，等用户过目（发帖动作在用户账号） | `D:/tmp-dshrm/promo/draft-dsh-discussion.v3.md`（1,345 汉字）、发帖包 `POST-dsh-discussion.v3.md`、改动说明与证据 `draft-dsh-discussion.v3.notes.md`；0.1.0 版的 `draft-dsh-discussion.v2.md` 与 `POST-dsh-discussion.md` 已被取代；掘金长文已按 0.2.0 重写为 `draft-juejin.v2.md`（2,238 汉字、4 张 raw 图、文末 AIGC 声明；43 处 `文件:行` 引用已逐条回仓库核对）；四张图走 raw 链接，面板图取 `docs/panel*.png`；v3 与 0.2.1 不冲突（0.2.1 只修覆盖键拼法与数组 tier 的边缘行为，91% 与四态控件都没变），过目后即可发 |
 | 发布物可用性 | 已实测（0.2.0 于 2026-12-02，0.2.1 复测于 2026-12-03） | 全新 `DSH_HOME` + 全新 profile 里 `dsh plugin --profile regtest2 add @one-dragon/dsh-rules-manager` rc=0（装前先探 tarball 到 2xx，见第 8 步）；`dsh plugin --profile regtest2 why <pkg>` 回 `0.2.0`，profile 的 `package.json` 里 `dependencies` 与 `dsh.profile.bundles` 都含该插件，装出的 `lib/{client.js,index.js,index.d.ts}` 与 `cordis.patch.yml` 齐全。注意 `--dump-config` 不是 `dsh plugin` 的选项（参数会被转发给 pnpm），要看组好的 profile 树得放在顶层：`dsh --profile <name> --dump-config`。2026-12-03 复测 0.2.1：同样 rc=0（profile `regtest3`、全新 `DSH_HOME`），`why` 回 `0.2.1`，且装出的 `lib/index.js` 里 `overrideKey` 命中 7 次 —— 修复确实进了发布物 |
 | 规则状态覆盖层 | 已实现并发布（宿主 `a55d4a3`、面板 `8c5a354`、发布 `3fd22a4`）；2026-12-03 补测与数组 tier 加固 | `docs/work/rule-state-override/spec.md` 与 tickets 01–04；四态覆盖只写 state.json，不动规则文件；npm latest 已为 0.2.0。2026-12-03 用户追问「多轮 + 穷举 + 破坏 + 真机是否都测过」，核查后补齐：破坏性输入（`tests/state.spec.ts` 的 hostile 段）与七次覆盖层变异实验（`docs/plugin-testing.md` 6.3）进仓库；`readOverrides`/`readDisabled` 现在只认纯对象，数组 tier 一律丢弃；路径键改为按规范化拼法存储与查找（真机跨拼法写入仍生效）。两条修复与真机车道随 0.2.1 发布，文案已写进 `CHANGELOG.md`。
@@ -39,7 +39,7 @@
 | 6 | 中文首发稿（DSH 官方社区插件专区） | 能，但发帖动作在用户账号；**稿已按 0.2.0 重写（v3），等用户过目** | 过目后粘 `D:/tmp-dshrm/promo/POST-dsh-discussion.v3.md` 的标题与正文 | Discussions 插件专区里出现该主题 |
 | 7 | 规则状态覆盖层进 0.2.0 | 已完成（2026-12-02） | — | 面板能改四态且规则文件零改写；npm latest = 0.2.0，tag 与 Release 齐 |
 | 8 | 覆盖层的补测与一处加固 | 已完成（2026-12-03，随 0.2.1 发布） | — | 真机会话（56/56）、破坏性输入与七次变异实验进 `docs/plugin-testing.md`；0.2.1 的 CHANGELOG 记入两条 Fixed 与真机车道；`npm run check` 全绿 |
-| 9 | 新建规则向导 | 能做：2026-12-03 用户已定（承诺按建议重述、单文件根不追加、文件名可改） | 随下一个版本发；两段都是面向用户的改动，落地即触发发版 | 面板里能按所选约定的词表生成规则文件并复制；能按家族分组多选直接新建（只新建、绝不覆盖） |
+| 9 | 新建规则向导 | 生成侧（ticket 01）已实现并按 2026-12-03 的决定改建完（未提交）；面板侧（ticket 02）在跑 | 随下一个版本发；两段都是面向用户的改动，落地即触发发版 | 面板里能按所选约定的词表生成规则文件并复制；能按家族分组多选直接新建（只新建、绝不覆盖）。用户已定：单文件根整类不进向导（不出现、不置灰、不追加）；可新建的档位只有常驻 / 按需 / 停用（停用 = 文件里 `enabled: false`），「手动」不再是可新建的档位 |
 
 下一次核对：2026-12-09。
 

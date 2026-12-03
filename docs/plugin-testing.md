@@ -116,7 +116,7 @@
 
 | 层 | 本仓库 | 状态 |
 | --- | --- | --- |
-| 单元 | 27 个 spec 文件 / 1019 个用例（面板交互单独一个文件 68 例），skip 与 only 与 todo 命中 0 | 已就位 |
+| 单元 | 27 个 spec 文件 / 1021 个用例（面板交互单独一个文件 68 例），skip 与 only 与 todo 命中 0 | 已就位 |
 | 覆盖率门禁 | npm run test:coverage：语句、行、函数按**每文件 100%** 强制（vitest.config.ts 的 thresholds.perFile）；`src/types.ts` 排除，因为它只声明类型与模块增强、运行时零字节。残留分支报告为 1462/1495（97.79%，33 处未覆盖），逐条定性见下 | 已就位 |
 | 真实项目集成 | npm run test:integration（真实项目 + 真实规则文件，无 key，未设置 DSH_RULES_PROJECT 时自跳过） | 已就位 |
 | 真机冒烟（零凭据） | npm run test:e2e：真 Loader 装配 + 本地 OpenAI 兼容 stub，断言只读 stub 记录的请求原文；超长规则那例把截断点顶进代理对中间，断言块里没有半个 emoji | 已就位（27/27） |

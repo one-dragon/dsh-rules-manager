@@ -394,22 +394,21 @@ export interface RuleWriteSource {
 }
 
 /**
- * One place a generated rule file could go.
+ * One directory a generated rule file could go in.
  *
- * A `directory` target may hold a new file the wizard names. A `file` target
- * is a single-file root: the convention reads that whole file as one always-on
- * rule (src/scan.ts:651-659), so new text could only be appended to what is
- * already there, and the wizard offers copy actions instead
- * (docs/work/new-rule-wizard/spec.md:50, :73-101).
+ * Only directories are targets. A single-file root — the one named file a
+ * convention reads whole, like `AGENTS.md` — is deliberately out of scope: the
+ * wizard creates several independent rules, each with its own state, and such a
+ * root can only ever hold one shared rule
+ * (docs/work/new-rule-wizard/spec.md, "为什么不支持单文件根").
  */
 export interface RuleWriteTarget {
   readonly sourceKey: string
   readonly label: string
   readonly family: RuleWriteFamily
   readonly scope: RuleScope
-  /** Absolute directory, or the absolute path of the single file. */
+  /** Absolute directory the new rule file goes in. */
   readonly path: string
-  readonly kind: 'directory' | 'file'
   /**
    * The tail appended when the user gives no extension: `.md`, Cursor's
    * `.mdc` (src/scan.ts:62-71), or Copilot's `.instructions.md`
@@ -420,14 +419,21 @@ export interface RuleWriteTarget {
   readonly suffix?: string
   /** Extensions the source accepts, read straight from `SOURCES`. */
   readonly extensions: readonly string[]
-  /** False for a single-file root, whose text is shared with every rule in it. */
-  readonly canCreateStandalone: boolean
-  /** Why no standalone file can be created, when `canCreateStandalone` is false. */
-  readonly reason?: string
 }
 
+/**
+ * The state a rule is created in: always-on, on demand, or never.
+ *
+ * These are the three of the panel's four states a freshly written file can
+ * carry; `manual` (readable only when the agent asks for it by name) is not
+ * offered at creation. `off` is written as `enabled: false` in the file's own
+ * frontmatter, the key this plugin's parser reads
+ * (src/parse.ts:311), so the file says what it is on its own.
+ */
+export type RuleDraftState = 'always' | 'requested' | 'off'
+
 /** The states a target can express, in the order the panel offers them. */
-export type RuleWriteStates = readonly RuleType[]
+export type RuleWriteStates = readonly RuleDraftState[]
 
 /** What the wizard form holds while a rule is being composed. */
 export interface RuleDraft {
@@ -435,7 +441,7 @@ export interface RuleDraft {
   readonly name: string
   readonly description: string
   readonly body: string
-  readonly state: RuleType
+  readonly state: RuleDraftState
   /** The glob for the families whose state is carried by a pattern. */
   readonly glob?: string
   /** The edited file name; when absent the draft's name is normalized. */
@@ -451,7 +457,6 @@ export type RuleFileNameError =
   | 'reserved-name'
   | 'too-long'
   | 'extension'
-  | 'read-only-root'
 
 /**
  * The normalized file name, or a coded reason the panel can word.
