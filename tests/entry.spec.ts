@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/index.ts'
 import { Config, type Config as RulesManagerConfig } from '../src/config.ts'
-import { ENTRY_ROUTE, RULES_ROUTE } from '../src/panel.ts'
+import { ENTRY_ROUTE, RULES_ROUTE, type RuleDraftState } from '../src/panel.ts'
+import { availableStates, fileNameFor, renderRuleFile, writeSources, writeTargets } from '../src/rule-spec.ts'
 import { overrideKey, defaultState, setStateDir, statePath, writeState } from '../src/state.ts'
 
 /**
@@ -549,6 +550,280 @@ describe('apply — the host route that feeds the browser panel', () => {
       { action: 'setRuleState', key: 'codebuddy', path: '/p/a.mdc', state: 'sometimes' },
       { action: 'setRuleState', key: 'codebuddy', state: 'off' },
       'not-an-object',
+    ]) {
+      const response = await post(conn.routes[0]!, bad)
+      expect(response.status).toBe(400)
+      expect((await response.json() as { ok: boolean }).ok).toBe(false)
+    }
+  })
+
+  it('previewRule composes the bytes on the host and writes nothing at all', async () => {
+    // The browser half cannot import the generation module, so this route is the
+    // only place a preview can be rendered. It must answer with the document the
+    // panel already reconciles plus the composed file, and leave both state.json
+    // and every existing rule file exactly as they were.
+    await mkdir(join(project, '.agents', 'rules'), { recursive: true })
+    const existing = join(project, '.agents', 'rules', 'existing.md')
+    await writeFile(existing, '---\ntrigger: always_on\n---\nOLD\n', 'utf8')
+    const before = (await stat(existing)).mtimeMs
+    const stateBefore = await readFile(statePath(), 'utf8').catch(() => '')
+
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    // The landing path is resolved from the session's project root, which the
+    // host only knows once a scan has claimed the session.
+    await firstScan(listeners)
+    const response = await post(conn.routes[0]!, {
+      action: 'previewRule',
+      sourceKey: 'agents',
+      scope: 'project',
+      draft: { name: 'Preview Me', description: '', body: '# Preview Me\n', state: 'always' },
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      preview: { ok: boolean; fileName: string; files: Array<{ path: string; directory: string; content: string }> }
+      writeSources: Array<{ key: string }>
+      writeTargets: Array<{ sourceKey: string; scope: string; extension: string; states: string[] }>
+      projectRoot: string | null
+    }
+    expect(body.projectRoot).toBe(project)
+    expect(body.preview).toEqual({
+      ok: true,
+      fileName: 'Preview Me.md',
+      files: [{
+        path: join(project, '.agents', 'rules', 'Preview Me.md'),
+        directory: join(project, '.agents', 'rules'),
+        content: '---\ntrigger: always_on\n---\n# Preview Me\n',
+      }],
+    })
+    // The form's tables travel with every document, so the browser half never
+    // re-derives a landing path, an extension or the states it may offer.
+    expect(body.writeSources.map((s) => s.key)).toContain('agents')
+    const agentsProject = body.writeTargets.find((t) => t['sourceKey'] === 'agents' && t['scope'] === 'project')
+    expect(agentsProject?.['extension']).toBe('.md')
+    expect(agentsProject?.['states']).toEqual(['always', 'requested', 'off'])
+    // Nothing moved: a preview is not a write.
+    expect((await stat(existing)).mtimeMs).toBe(before)
+    expect(await readFile(statePath(), 'utf8').catch(() => '')).toBe(stateBefore)
+  })
+
+  it('refuses a preview whose draft cannot be rendered, before composing any bytes', async () => {
+    const conn = connectionStub()
+    const { ctx } = webContext({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    const good = { name: 'x', description: '', body: 'b', state: 'always' }
+    for (const bad of [
+      { action: 'previewRule', scope: 'project', draft: good },
+      { action: 'previewRule', sourceKey: '', scope: 'project', draft: good },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'everywhere', draft: good },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'project', draft: null },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'project', draft: { ...good, body: undefined } },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'project', draft: { ...good, state: 'manual' } },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'project', draft: { ...good, glob: 7 } },
+      { action: 'previewRule', sourceKey: 'agents', scope: 'project', draft: { ...good, fileName: false } },
+    ]) {
+      const response = await post(conn.routes[0]!, bad)
+      expect(response.status).toBe(400)
+      expect((await response.json() as { ok: boolean }).ok).toBe(false)
+    }
+  })
+
+  it('answers a draft the renderer refuses with a coded preview, not a route error', async () => {
+    // A requested S4 rule needs a glob to express itself; the refusal belongs in
+    // the preview so the form can show it beside the field, not as a 4xx/5xx.
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    await firstScan(listeners)
+    const response = await post(conn.routes[0]!, {
+      action: 'previewRule',
+      sourceKey: 'claude',
+      scope: 'project',
+      draft: { name: 'x', description: '', body: 'b', state: 'requested' },
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json() as { preview: { ok: boolean; code: string; message: string } }
+    expect(body.preview.ok).toBe(false)
+    expect(body.preview.code).toBe('render')
+    expect(body.preview.message).toContain('paths')
+  })
+
+  it('previews every convention and tier of the host table, byte for byte', async () => {
+    // The exhaustive reading of the wizard's host half. Nothing below is a
+    // hand-written list: every (convention, tier) pair the host publishes is
+    // walked, and its preview must name the same directories the table named and
+    // compose each file exactly as the family renderer does. A source that gains
+    // a destination, or a family that changes its frontmatter, enters this test
+    // by existing rather than by being added here.
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    await firstScan(listeners)
+
+    const document = await (await (conn.routes[0]!['fetch'] as () => Promise<Response>)()).json() as {
+      projectRoot: string | null
+      writeSources: Array<Record<string, unknown>>
+      writeTargets: Array<{ sourceKey: string; scope: 'user' | 'project'; path: string; extension: string; states: string[] }>
+    }
+    const conventions = writeSources()
+    expect(document.projectRoot).toBe(project)
+    expect(document.writeSources).toEqual(conventions)
+    // The published table is the generation module's own answer, with the states
+    // each destination can express attached: the browser half copies none of it.
+    expect(document.writeTargets).toEqual(conventions.flatMap((source) =>
+      (['user', 'project'] as const).flatMap((scope) =>
+        writeTargets(source.key, scope, project).map((target) => ({ ...target, states: [...availableStates(target)] })),
+      ),
+    ))
+    expect(document.writeTargets.length).toBeGreaterThan(0)
+
+    for (const target of document.writeTargets) {
+      const draft = {
+        name: 'Exhaustive',
+        description: 'what it covers',
+        body: '# Exhaustive\n',
+        state: target.states[0] as RuleDraftState,
+        glob: '**/*.ts',
+      }
+      const response = await post(conn.routes[0]!, {
+        action: 'previewRule',
+        sourceKey: target.sourceKey,
+        scope: target.scope,
+        draft,
+      })
+      expect(response.status).toBe(200)
+      const body = await response.json() as {
+        preview: { ok: boolean; fileName: string; files: Array<{ path: string; directory: string; content: string }> }
+      }
+      // Every destination of this pair is named and rendered on its own: the
+      // tier's first destination must not lend its name to the others.
+      const expected = writeTargets(target.sourceKey, target.scope, project).map((sibling) => {
+        const named = fileNameFor(sibling, draft)
+        if (!named.ok) throw new Error(`the fixture's own name was refused: ${named.code}`)
+        return {
+          name: named.fileName,
+          file: { path: join(sibling.path, named.fileName), directory: sibling.path, content: renderRuleFile(sibling, draft) },
+        }
+      })
+      expect(body.preview).toEqual({ ok: true, fileName: expected[0]!.name, files: expected.map((entry) => entry.file) })
+    }
+
+    // The pairs with no destination in a tier must answer with the coded refusal
+    // the form shows, not a route error: that is the one case where a convention
+    // can be picked and still have nowhere to land.
+    const gaps = conventions.flatMap((source) => (['user', 'project'] as const)
+      .filter((scope) => writeTargets(source.key, scope, project).length === 0)
+      .map((scope) => ({ sourceKey: source.key, scope })))
+    expect(gaps.length).toBeGreaterThan(0)
+    for (const gap of gaps) {
+      const response = await post(conn.routes[0]!, {
+        action: 'previewRule',
+        sourceKey: gap.sourceKey,
+        scope: gap.scope,
+        draft: { name: 'x', description: '', body: 'b', state: 'always' },
+      })
+      expect(response.status).toBe(200)
+      const body = await response.json() as { preview: { ok: boolean; code: string } }
+      expect(body.preview).toEqual({ ok: false, code: 'no-target', message: expect.any(String) })
+    }
+  })
+
+  it('creates the previewed rule on disk with wx, leaves state.json alone, and rescans', async () => {
+    // Ticket 03's happy path, read from the route the panel actually calls: the
+    // file appears exactly as the renderer composes it, the plugin's own state
+    // file is untouched (a creation is not a setting), and the next GET already
+    // lists the rule — the scan cache must not hide it for a rescan interval.
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    await firstScan(listeners)
+    const stateBefore = await readFile(statePath(), 'utf8').catch(() => '')
+
+    const draft = { name: 'Created Here', description: '', body: '# Created Here\n', state: 'always' as const }
+    const response = await post(conn.routes[0]!, {
+      action: 'createRules',
+      requests: [{ sourceKey: 'agents', scope: 'project', draft }],
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      created?: Array<{ sourceKey: string; scope: string; path: string; fileName: string; bytes: number }>
+      refusal?: unknown
+    }
+    const [target] = writeTargets('agents', 'project', project)
+    const expectedPath = join(target!.path, 'Created Here.md')
+    const expectedContent = renderRuleFile(target!, draft)
+    expect(body.refusal).toBeUndefined()
+    expect(body.created).toEqual([{
+      sourceKey: 'agents',
+      scope: 'project',
+      path: expectedPath,
+      fileName: 'Created Here.md',
+      bytes: Buffer.byteLength(expectedContent, 'utf8'),
+    }])
+    // Byte for byte what the preview promised, and nothing else was opened.
+    expect(await readFile(expectedPath, 'utf8')).toBe(expectedContent)
+    expect(await readFile(statePath(), 'utf8').catch(() => '')).toBe(stateBefore)
+
+    const document = await (await (conn.routes[0]!['fetch'] as () => Promise<Response>)()).json() as {
+      rules: Array<{ path: string }>
+    }
+    expect(document.rules.map((rule) => rule.path)).toContain(expectedPath)
+  })
+
+  it('refuses the whole batch when a destination exists, leaving it and state.json untouched', async () => {
+    // The read-only promise in its sharpest form: an occupied path is a refusal,
+    // not an overwrite, and the existing bytes keep their identity.
+    await mkdir(join(project, '.agents', 'rules'), { recursive: true })
+    const occupied = join(project, '.agents', 'rules', 'Taken.md')
+    await writeFile(occupied, 'OLD BYTES\n', 'utf8')
+    const before = await stat(occupied)
+    const stateBefore = await readFile(statePath(), 'utf8').catch(() => '')
+
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    await firstScan(listeners)
+    const response = await post(conn.routes[0]!, {
+      action: 'createRules',
+      requests: [{ sourceKey: 'agents', scope: 'project', draft: { name: 'Taken', description: '', body: 'NEW BYTES\n', state: 'always' } }],
+    })
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      created?: unknown
+      refusal?: { sourceKey: string; scope: string; path: string | null; code: string; message: string }
+    }
+    expect(body.created).toBeUndefined()
+    expect(body.refusal).toMatchObject({ sourceKey: 'agents', scope: 'project', path: occupied, code: 'exists' })
+    expect(body.refusal!.message).toEqual(expect.any(String))
+    expect(await readFile(occupied, 'utf8')).toBe('OLD BYTES\n')
+    expect((await stat(occupied)).mtimeMs).toBe(before.mtimeMs)
+    expect(await readFile(statePath(), 'utf8').catch(() => '')).toBe(stateBefore)
+  })
+
+  it('answers an empty batch by code and a malformed one as a route error', async () => {
+    // Two different failures: an empty list is a request the generator refuses
+    // with a code the form can show beside the button, while unusable fields
+    // never reach the generator at all.
+    const conn = connectionStub()
+    const { ctx, listeners } = webContextListeners({ connection: conn.service })
+    apply(ctx as never, resolveConfig())
+    await firstScan(listeners)
+    const draft = { name: 'x', description: '', body: 'b', state: 'always' }
+    const empty = await post(conn.routes[0]!, { action: 'createRules', requests: [] })
+    expect(empty.status).toBe(200)
+    const emptyBody = await empty.json() as { created?: unknown; refusal?: { code: string; message: string } }
+    expect(emptyBody.created).toBeUndefined()
+    expect(emptyBody.refusal).toMatchObject({ code: 'empty' })
+    expect(emptyBody.refusal!.message).toEqual(expect.any(String))
+    for (const bad of [
+      { action: 'createRules' },
+      { action: 'createRules', requests: 'agents' },
+      { action: 'createRules', requests: [{ scope: 'project', draft }] },
+      { action: 'createRules', requests: [{ sourceKey: '', scope: 'project', draft }] },
+      { action: 'createRules', requests: [{ sourceKey: 'agents', scope: 'everywhere', draft }] },
+      { action: 'createRules', requests: [{ sourceKey: 'agents', scope: 'project', draft: null }] },
+      { action: 'createRules', requests: [{ sourceKey: 'agents', scope: 'project', draft: { ...draft, state: 'manual' } }] },
     ]) {
       const response = await post(conn.routes[0]!, bad)
       expect(response.status).toBe(400)

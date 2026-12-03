@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply, fetchRules, filterRules, inject, isForcedRead, postAction, register, residentTokens, resolveText, withRefresh, withWorkspace, TEXT } from '../src/client/index.tsx'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { apply, fetchRules, filterRules, inject, isForcedRead, postAction, register, residentTokens, resolveText, RulesPanel, withRefresh, withWorkspace, TEXT } from '../src/client/index.tsx'
 import { RULES_ROUTE, resolveUrl, type RuleRow } from '../src/panel.ts'
 
 /**
@@ -276,6 +277,43 @@ describe('the host data path', () => {
     const numeric = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ rules: rows, entryLocation: 7 }) }))
     expect((await fetchRules('/x.json', strange as never)).entryLocation).toBe('both')
     expect((await fetchRules('/x.json', numeric as never)).entryLocation).toBe('both')
+  })
+
+  it('draws no wizard door over a panel whose host predates the wizard contract', async () => {
+    // The registration always hands the panel an onPreview - it is one hook
+    // callback, not a host capability - so the door cannot be gated on that.
+    // What gates it is the host's own table: a payload from before the wizard
+    // carries none, and the panel must look exactly as it did then rather than
+    // open a form with no convention, no destination and nothing to copy.
+    const rows = [rule()]
+    const doFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ rules: rows, scannedAt: 42 }) }))
+    const payload = await fetchRules('/x.json', doFetch as never)
+    expect(payload.writeSources).toBeUndefined()
+    const markup = renderToStaticMarkup(
+      <RulesPanel
+        ctx={undefined as never}
+        t={(key) => key}
+        rules={payload.rules}
+        sources={payload.sources}
+        workspace={payload.workspace}
+        state="ready"
+        onRetry={() => {}}
+        onSetRuleState={() => {}}
+        onToggleSource={() => {}}
+        pending={[]}
+        error={null}
+        scanDiagnostics={payload.diagnostics ?? []}
+        truncated={payload.truncated ?? false}
+        writeSources={payload.writeSources}
+        writeTargets={payload.writeTargets}
+        projectRoot={payload.projectRoot}
+        preview={payload.preview}
+        previewing={false}
+        onPreview={() => {}}
+      />,
+    )
+    expect(markup).toContain('dshrm-head')
+    expect(markup).not.toContain('dshrm-newrule')
   })
 
   it('posts an action and returns the refreshed document', async () => {

@@ -153,6 +153,27 @@ const FIXTURE_SOURCES = [
   { key: 'codebuddy', label: 'CodeBuddy', scope: 'user', path: 'home/.codebuddy', enabled: true, ruleCount: 1, activeRuleCount: 0 },
 ]
 
+/**
+ * 向导夹具表：三条落点、两个约定。
+ *
+ * 手写而不是调真生成器（src/rule-spec.ts）：真表里用户级路径由 os.homedir() 决定，
+ * 录快照的机器路径会被写进仓库。落点表与档位表只由宿主下发，客户端不重算，所以
+ * 夹具只要求形状正确，形状本身由 tests/entry.spec.ts 的穷举用例对着真表守。
+ */
+const FIXTURE_WIZARD_SOURCES = [
+  { key: 'agents', label: 'Agent standard (.agents)', family: 'S2', userScoped: true, projectScoped: true },
+  { key: 'roo', label: 'Roo Code', family: 'S9', userScoped: true, projectScoped: true },
+]
+
+const FIXTURE_WIZARD_TARGETS = [
+  { sourceKey: 'agents', label: 'Agent standard (.agents)', family: 'S2', scope: 'project',
+    path: 'repo/.agents/rules', extension: '.md', extensions: ['.md'], states: ['always', 'requested', 'off'] },
+  { sourceKey: 'agents', label: 'Agent standard (.agents)', family: 'S2', scope: 'user',
+    path: 'home/.agents/rules', extension: '.md', extensions: ['.md'], states: ['always', 'requested', 'off'] },
+  { sourceKey: 'roo', label: 'Roo Code', family: 'S9', scope: 'project',
+    path: 'repo/.roo/rules', extension: '.md', extensions: ['.md'], states: ['always'] },
+]
+
 /** scannedAt 固定为 0：面板只在它大于 0 时才渲染本机时间，快照因此与时区无关。 */
 const FIXTURE_PAYLOAD = {
   rules: FIXTURE_RULES,
@@ -162,6 +183,9 @@ const FIXTURE_PAYLOAD = {
   truncated: false,
   workspace: { path: 'repo', source: 'last-scan' },
   entryLocation: 'both',
+  writeSources: FIXTURE_WIZARD_SOURCES,
+  writeTargets: FIXTURE_WIZARD_TARGETS,
+  projectRoot: 'repo',
 }
 
 /** 面板发出的写请求，落到这份文档上，模拟宿主接受并回传新文档。 */

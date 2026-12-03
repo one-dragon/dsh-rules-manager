@@ -436,6 +436,15 @@ function sourceOnIn(payload: RulesPayload, rule: RuleRow): boolean {
  * the last confirmed payload) is trivially correct.
  */
 export function optimistic(payload: RulesPayload, action: RulesAction): RulesPayload {
+  // A preview changes no row and no setting; it is answered with a document that
+  // differs only by its `preview` field. Returning the payload unchanged states
+  // that, and it has to come first: every branch below reads `key`/`path` off
+  // whatever action reaches it, and a preview carries neither.
+  if (action.action === 'previewRule') return payload
+  // A create is not optimistic material for the same reason: it changes no row
+  // and no setting in this document - the new file shows up on the rescan the
+  // host answers with - and the action carries requests, not a key or a path.
+  if (action.action === 'createRules') return payload
   // First, and on its own: the location changes no row, and every branch below
   // reads `key`/`path` off whatever action reaches it.
   if (action.action === 'setEntry') return { ...payload, entryLocation: action.location }

@@ -265,10 +265,61 @@ export const PANEL_CSS = `
    media query does not outrank the base rule it is written before. Measured at
    415px: five status tabs totalled ~380px inside a 379px bar and every count
    clipped ("全部（1…"), and the two filter fields stayed side by side at 186px. */
+/* ---- new-rule wizard ---- */
+/* The door keeps .dshrm-btn's outlined capsule: it opens a fold, it does not
+   force a read like the plate beside it. */
+.dshrm-newrule{white-space:nowrap}
+.dshrm-wizard{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:var(--dsw-radius-md,12px);border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04))}
+.dshrm-wizard-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dshrm-wizard-title{margin:0;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+/* Three controls on one row, each labelled above rather than beside: a
+   convention name is the one thing on this form that must stay readable, so the
+   row wraps instead of squeezing the selects. */
+.dshrm-wizard-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dshrm-wizard-field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dshrm-wizard-field .dshrm-field-l{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8b8b)}
+.dshrm-wizard-input{box-sizing:border-box;width:100%;padding:5px 8px;font:inherit;font-size:12px;color:inherit;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-base,transparent)}
+.dshrm-wizard-input:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,rgba(77,107,254,.6));outline-offset:1px}
+.dshrm-wizard-body{resize:vertical;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);line-height:1.5}
+.dshrm-wizard-preview{display:flex;flex-direction:column;gap:8px}
+.dshrm-wizard-files{display:flex;flex-direction:column;gap:10px}
+.dshrm-wizard-file{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:var(--dsw-radius-sm,8px);border:0.5px dashed var(--dsw-alias-border-l2,rgba(127,127,127,.3))}
+.dshrm-wizard-file-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+/* The path is what a user copies by hand if every button fails, so it wraps
+   anywhere rather than pushing the buttons off the card. */
+.dshrm-wizard-path{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#b9b9b9)}
+.dshrm-wizard-tools{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap}
+/* The bytes exactly as they would be written: pre-wrap keeps the file's own
+   line breaks, and wrapping keeps a long line from scrolling the whole panel. */
+.dshrm-wizard-bytes{margin:0;padding:8px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;line-height:1.5;border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08))}
+/* The batch: one row per convention, grouped by the generation family that
+   decides what gets written inside the file. */
+.dshrm-wizard-batch{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3))}
+.dshrm-wizard-family{display:flex;flex-direction:column;gap:4px}
+/* The family id is a short token ("S2"), so it reads as a label on the group
+   rather than as content of its own. */
+.dshrm-wizard-family-l{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:10px;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary,#8b8b8b)}
+.dshrm-wizard-candidate{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 8px;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3))}
+/* A convention that cannot take a file here keeps its row - the reason is the
+   point - but drops the colour a usable row has. */
+.dshrm-wizard-candidate-off{opacity:.6}
+.dshrm-wizard-included{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+.dshrm-wizard-pick{flex:1 1 auto;min-width:0;font-size:12px}
+.dshrm-wizard-candidate-state{flex:none;font:inherit;font-size:11px;color:inherit;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-base,transparent)}
+/* Every destination this row would write, on one wrapping line: two directories
+   on one convention is normal (junie), and the count is not worth a row each. */
+.dshrm-wizard-candidate-dir{flex:1 1 160px;min-width:0;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11px;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#b9b9b9)}
+.dshrm-wizard-candidate-why{flex:1 1 auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8b8b)}
+.dshrm-wizard-create{align-self:flex-start}
+.dshrm-wizard-created{display:flex;flex-direction:column;gap:8px}
+/* A created file is already on disk, so its card is solid rather than dashed -
+   the preview card is a promise, this one is a receipt. */
+.dshrm-wizard-created-file{border-style:solid}
 @media (max-width:760px){
 .dshrm-tabs{flex-wrap:wrap}
 .dshrm-tab{flex:0 1 auto;min-width:max-content}
 .dshrm-field{flex-basis:100%}
+.dshrm-wizard-grid{grid-template-columns:minmax(0,1fr)}
 }
 `
 

@@ -293,6 +293,20 @@ const SHOT_PAYLOAD = {
   truncated: false,
   workspace: { path: 'D:/project', source: 'last-scan' },
   entryLocation: 'both',
+  // 向导表也走夹具：真表里用户级路径由 os.homedir() 决定，截图会带出本机路径。
+  writeSources: [
+    { key: 'agents', label: 'Agent standard (.agents)', family: 'S2', userScoped: true, projectScoped: true },
+    { key: 'roo', label: 'Roo Code', family: 'S9', userScoped: true, projectScoped: true },
+  ],
+  writeTargets: [
+    { sourceKey: 'agents', label: 'Agent standard (.agents)', family: 'S2', scope: 'project',
+      path: 'D:/project/.agents/rules', extension: '.md', extensions: ['.md'], states: ['always', 'requested', 'off'] },
+    { sourceKey: 'agents', label: 'Agent standard (.agents)', family: 'S2', scope: 'user',
+      path: 'D:/home/.agents/rules', extension: '.md', extensions: ['.md'], states: ['always', 'requested', 'off'] },
+    { sourceKey: 'roo', label: 'Roo Code', family: 'S9', scope: 'project',
+      path: 'D:/project/.roo/rules', extension: '.md', extensions: ['.md'], states: ['always'] },
+  ],
+  projectRoot: 'D:/project',
 }
 
 // ------------------------------------------------------------------ 截图页

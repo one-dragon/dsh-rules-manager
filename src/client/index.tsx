@@ -19,7 +19,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import { installPanelStyles } from './styles.ts'
 import { BRAND_ICONS } from './brand-icons.ts'
-import { ENTRY_ROUTE, RULES_ROUTE, isRulesEntryLocation, resolveUrl, type RuleDiagnosticRow, type RuleRow, type RuleSourceRow, type RulesAction, type RulesEntryLocation, type RulesPayload } from '../panel.ts'
+import { ENTRY_ROUTE, RULES_ROUTE, isRulesEntryLocation, resolveUrl, type RuleCreateRefusal, type RuleCreateRequest, type RuleCreatedFile, type RuleDiagnosticRow, type RuleDraft, type RuleDraftState, type RulePreviewRequest, type RulePreviewResult, type RuleRow, type RuleSourceRow, type RulesAction, type RulesEntryLocation, type RulesPayload, type RuleWriteSource, type RuleWriteTargetRow } from '../panel.ts'
 import {
   choiceOf, costReport, disabledReasonKey, filterByScope, filterRules, format, groupBySource, noteKeyOf, optimistic,
   overrideOf, residentTokens, ruleCost, ruleSourceId, scopeIn, sortByCost, sourceId, sourceKeyOf, statusCounts, statusIn,
@@ -325,7 +325,605 @@ export function TokenBreakdown({ rules, diagnostics, t, onClose }: {
   )
 }
 
-export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, selectedWorkspace = null, onSelectWorkspace, state, onRetry, refreshing = false, onRefresh, onSetRuleState, onToggleSource, pending, error, scanDiagnostics = [], truncated = false, entryLocation = 'both', onSetEntryLocation, entryPending = false }: RulesPanelProps & {
+/** How a copy attempt ended. */
+export type CopyOutcome = 'copied' | 'fallback' | 'failed'
+
+/** The clipboard seam: the real {@link copyText}, or a test's stand-in. */
+export type CopyText = (text: string) => Promise<CopyOutcome>
+
+/** The file-manager seam: resolves true when the directory was opened. */
+export type RevealPath = (path: string) => Promise<boolean>
+
+/**
+ * Put text on the clipboard, falling back to the old selection trick.
+ *
+ * `navigator.clipboard` is the modern path and the only one that works without
+ * touching the document, but it is absent on a plain-http page and rejects when
+ * the permission is refused. The fallback is the pre-clipboard idiom - a
+ * readonly textarea selected in place - which is exactly why the field is
+ * readonly: a selectable editable box would also be a place the user could type
+ * into by accident. Off-screen rather than hidden, because a `display:none` node
+ * cannot be selected at all.
+ *
+ * The document and navigator are parameters so both branches can be driven
+ * without a DOM library, and so a server render - where neither exists - answers
+ * `failed` instead of throwing.
+ */
+export async function copyText(
+  text: string,
+  doc: Document | undefined = typeof document === 'undefined' ? undefined : document,
+  nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator,
+): Promise<CopyOutcome> {
+  const clipboard = nav === undefined ? undefined : (nav as { clipboard?: Clipboard }).clipboard
+  if (clipboard !== undefined && typeof clipboard.writeText === 'function') {
+    try {
+      await clipboard.writeText(text)
+      return 'copied'
+    } catch {
+      // A refused permission or a page without one: fall through to the
+      // fallback rather than reporting a failure the user cannot act on.
+    }
+  }
+  const body: HTMLElement | null = doc === undefined ? null : doc.body
+  if (doc === undefined || body === null || typeof doc.execCommand !== 'function') return 'failed'
+  const area = doc.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.top = '-1000px'
+  body.appendChild(area)
+  area.select()
+  let ok = false
+  try {
+    ok = doc.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  body.removeChild(area)
+  return ok ? 'fallback' : 'failed'
+}
+
+/** The one host method the reveal action calls, as the gateway exposes it. */
+interface SessionPathOpener {
+  openWorkspacePath?: (request: { readonly path: string; readonly action: 'reveal' }) => Promise<unknown>
+}
+
+/**
+ * The host's "show this directory in the file manager" API, when this host has one.
+ *
+ * The DSH client gateway mounts each Host service as `ctx.remote.<namespace>`
+ * (docs/api-gateway.zh.md: "每个 namespace 都是注册为 remote.<namespace> 的可追踪
+ * Cordis 子服务"), and the session namespace's `openWorkspacePath` takes the
+ * absolute path plus `action: 'reveal'` to open the containing folder
+ * (docs/subsystems/session.zh.md: "SessionOpenWorkspacePathRequest"). The packaged
+ * ui-file-actions client calls it as `ctx.remote.session.openWorkspacePath(request,
+ * signal)`, and its own guard is the request's `ok`; the Host schema answers
+ * `{ opened: true }` (packages/api/session-controller/src/index.ts). Both shapes
+ * are accepted here, and anything else - no service, a throw, a cancelled dialog,
+ * a desktop with no file manager - reads as "did not open", which the wizard
+ * words and answers by copying the path instead.
+ *
+ * Probed at call time and not declared through `inject`: a host built before this
+ * API, or one without the gateway at all, must still load the panel. The whole
+ * feature degrades to the copy button rather than failing the plugin.
+ */
+export function remoteRevealOpener(ctx: unknown): RevealPath | null {
+  const source = ctx as { remote?: unknown; get?: (name: string) => unknown } | null | undefined
+  const remote = (source?.remote ?? source?.get?.('remote')) as { session?: SessionPathOpener } | undefined
+  const session = remote?.session
+  const opener = session?.openWorkspacePath
+  if (session === undefined || typeof opener !== 'function') return null
+  return async (path: string): Promise<boolean> => {
+    try {
+      const answer = await opener.call(session, { path, action: 'reveal' })
+      if (typeof answer !== 'object' || answer === null) return false
+      const result = answer as { ok?: unknown; opened?: unknown }
+      return result.ok === true || result.opened === true
+    } catch {
+      return false
+    }
+  }
+}
+
+/** Whether a value is a preview answer; anything else is treated as no answer. */
+export function isPreviewResult(value: unknown): value is RulePreviewResult {
+  if (typeof value !== 'object' || value === null) return false
+  const answer = value as { ok?: unknown; files?: unknown; code?: unknown }
+  if (answer.ok === true) return Array.isArray(answer.files)
+  return answer.ok === false && typeof answer.code === 'string'
+}
+
+/**
+ * The host's answer to one create batch, as this half holds it.
+ *
+ * The wire carries the two halves as optional fields so an answer only has to
+ * say which one it is; the panel keeps them apart locally as well, because
+ * "something was created" and "nothing was created, and why" drive two
+ * different renders.
+ */
+export type RuleCreation =
+  | { readonly ok: true; readonly created: readonly RuleCreatedFile[] }
+  | { readonly ok: false; readonly refusal: RuleCreateRefusal }
+
+/** Whether a value off the wire is a refusal this panel can word. */
+export function isCreateRefusal(value: unknown): value is RuleCreateRefusal {
+  if (typeof value !== 'object' || value === null) return false
+  const refusal = value as { code?: unknown; message?: unknown; path?: unknown }
+  if (typeof refusal.code !== 'string' || typeof refusal.message !== 'string') return false
+  return refusal.path === null || typeof refusal.path === 'string'
+}
+
+/** Whether a value off the wire is a list of created files. */
+export function isCreatedFiles(value: unknown): value is readonly RuleCreatedFile[] {
+  if (!Array.isArray(value)) return false
+  return value.every((file: unknown) => {
+    if (typeof file !== 'object' || file === null) return false
+    const row = file as { path?: unknown; fileName?: unknown; bytes?: unknown }
+    return typeof row.path === 'string' && typeof row.fileName === 'string' && typeof row.bytes === 'number'
+  })
+}
+
+/** The convention the wizard opens on: the shared `.agents` root. */
+const WIZARD_DEFAULT_SOURCE = 'agents'
+
+/** The tier the wizard opens on; the ticket's default, and the one with rules. */
+const WIZARD_DEFAULT_SCOPE = 'project'
+
+/** One state's wording, keyed by the value the host accepts. */
+const WIZARD_STATE_LABEL: Record<RuleDraftState, string> = {
+  always: 'wizard.state.always',
+  requested: 'wizard.state.requested',
+  off: 'wizard.state.off',
+}
+
+/** The file-name refusals this panel words itself, keyed by the host's code. */
+const WIZARD_ERROR_LABEL: Record<string, string | undefined> = {
+  empty: 'wizard.err.empty',
+  separator: 'wizard.err.separator',
+  'hidden-name': 'wizard.err.hidden',
+  'parent-directory': 'wizard.err.parent',
+  'reserved-name': 'wizard.err.reserved',
+  'too-long': 'wizard.err.tooLong',
+  extension: 'wizard.err.extension',
+}
+
+/**
+ * The create refusals this panel words itself, keyed by the host's code.
+ *
+ * A code with no entry here falls through to the file-name table and then to the
+ * host's own message, so a code added on the host still renders as text rather
+ * than as `undefined`.
+ */
+const WIZARD_CREATE_LABEL: Record<string, string | undefined> = {
+  empty: 'wizard.createErr.empty',
+  'no-project-root': 'wizard.createErr.noProjectRoot',
+  'no-target': 'wizard.createErr.noTarget',
+  exists: 'wizard.createErr.exists',
+  'not-writable': 'wizard.createErr.notWritable',
+  duplicate: 'wizard.createErr.duplicate',
+  'too-many': 'wizard.createErr.tooMany',
+  render: 'wizard.createErr.render',
+  'write-failed': 'wizard.createErr.writeFailed',
+}
+
+/** What to say when a copy attempt ends in each of its three ways. */
+const COPY_LABEL: Record<CopyOutcome, string> = {
+  copied: 'wizard.copied',
+  fallback: 'wizard.copiedFallback',
+  failed: 'wizard.copyFailed',
+}
+
+/**
+ * The wizard's wording for a refused preview.
+ *
+ * The coded refusals are worded here so they follow the panel's language; the
+ * family renderer's own messages ("its description cannot be empty") are host
+ * text with the target's label in them, so they are shown as they arrive rather
+ * than flattened into a code the panel would have to re-explain.
+ */
+function refusalText(t: (key: string) => string, answer: Extract<RulePreviewResult, { ok: false }>): string {
+  if (answer.code === 'no-target') return t('wizard.err.noTarget')
+  const key = WIZARD_ERROR_LABEL[answer.code]
+  return key === undefined ? answer.message : t(key)
+}
+
+/** A tier, spelled the way the wire spells it; kept local to the browser half. */
+type WizardScope = 'user' | 'project'
+
+/** One state as a control value; anything else falls back to the first state. */
+const asDraftState = (value: string): RuleDraftState =>
+  value === 'requested' || value === 'off' ? value : 'always'
+
+/**
+ * The wizard's wording for a refused batch.
+ *
+ * Same shape as the preview's: the panel words the codes it knows, and any code
+ * it does not - a family renderer's own text, or a code a later host adds -
+ * arrives as the host's message. Nothing here may render as `undefined`.
+ */
+function createRefusalText(t: (key: string) => string, refusal: RuleCreateRefusal): string {
+  const known = WIZARD_CREATE_LABEL[refusal.code]
+  if (known !== undefined) return t(known)
+  const named = WIZARD_ERROR_LABEL[refusal.code]
+  return named === undefined ? refusal.message : t(named)
+}
+
+/**
+ * The states every directory of one convention can express, in the host's order.
+ *
+ * A batch sends one state per convention, so a state only some of its
+ * directories understand would be refused by the renderer; the intersection is
+ * what this row may offer. The order comes from the host's own list rather than
+ * a table here, so the browser half still keeps no copy of the family table.
+ */
+export function sharedStates(rows: readonly RuleWriteTargetRow[]): readonly RuleDraftState[] {
+  const first = rows[0]
+  if (first === undefined) return []
+  return first.states.filter((state) => rows.every((row) => row.states.includes(state)))
+}
+
+/** One convention the wizard could create for, in the tier it is looking at. */
+export interface WizardCandidate {
+  /** Identifies the row across renders: a source and a tier, never a path. */
+  readonly key: string
+  readonly source: RuleWriteSource
+  readonly scope: WizardScope
+  /** The states the batch may pick from; empty when the row is unavailable. */
+  readonly states: readonly RuleDraftState[]
+  /** The absolute directories a file would land in, host-resolved. */
+  readonly directories: readonly string[]
+  /** Why the row cannot be used, or null when it can. */
+  readonly reason: string | null
+}
+
+/** The key one convention has in one tier; the wizard's rows are keyed by it. */
+export function candidateKey(sourceKey: string, scope: WizardScope): string {
+  return sourceKey + '\u0000' + scope
+}
+
+/**
+ * Every convention in one tier, each with what it can do there.
+ *
+ * The whole table is derived from the payload's host-resolved rows, so a row is
+ * greyed out with the same reasons the host would refuse it: no tier for this
+ * convention, no project root to resolve a project path against, no directory
+ * in this tier, or directories that share no state. Nothing here reads the
+ * generation module - the browser half cannot.
+ */
+export function wizardCandidates(
+  sources: readonly RuleWriteSource[],
+  targets: readonly RuleWriteTargetRow[],
+  scope: WizardScope,
+  projectRoot: string | null,
+): WizardCandidate[] {
+  return sources.map((source) => {
+    const directories = targets.filter((target) => target.sourceKey === source.key && target.scope === scope)
+    const tier = scope === 'user' ? source.userScoped : source.projectScoped
+    let reason: string | null = null
+    if (!tier) reason = 'wizard.grey.tier'
+    else if (scope === 'project' && projectRoot === null) reason = 'wizard.grey.root'
+    else if (directories.length === 0) reason = 'wizard.grey.target'
+    const expressible = reason === null ? sharedStates(directories) : []
+    if (reason === null && expressible.length === 0) reason = 'wizard.grey.states'
+    return {
+      key: candidateKey(source.key, scope), source, scope,
+      states: expressible, directories: directories.map((directory) => directory.path), reason,
+    }
+  })
+}
+
+/** The same rows, gathered under the generation family that renders them. */
+export function candidatesByFamily(candidates: readonly WizardCandidate[]): readonly { family: string; rows: readonly WizardCandidate[] }[] {
+  const groups: { family: string; rows: WizardCandidate[] }[] = []
+  for (const candidate of candidates) {
+    const group = groups.find((entry) => entry.family === candidate.source.family)
+    if (group === undefined) groups.push({ family: candidate.source.family, rows: [candidate] })
+    else group.rows.push(candidate)
+  }
+  return groups
+}
+
+export interface NewRuleWizardProps {
+  readonly t: (key: string) => string
+  /** The plugin context, asked for the reveal API unless one is passed in. */
+  readonly ctx?: unknown
+  readonly sources: readonly RuleWriteSource[]
+  readonly targets: readonly RuleWriteTargetRow[]
+  /** The project root the targets were resolved against; null means none. */
+  readonly projectRoot?: string | null
+  /** The last preview the host answered, or null before the first request. */
+  readonly preview: RulePreviewResult | null
+  readonly previewing: boolean
+  readonly onPreview: (request: RulePreviewRequest) => void
+  /**
+   * The host's answer to the last create batch, or null before the first one.
+   *
+   * Held apart from the preview: a batch is a commit, and its answer replaces
+   * the preview area's job with a list of files that now exist.
+   */
+  readonly creation: RuleCreation | null
+  readonly creating: boolean
+  /** Asks the host to create one file per checked convention. */
+  readonly onCreate: (requests: readonly RuleCreateRequest[]) => void
+  readonly onClose: () => void
+  /** The clipboard seam; omitted, the real one is used. */
+  readonly copy?: CopyText
+  /** The reveal seam; omitted, it is probed from {@link NewRuleWizardProps.ctx}. */
+  readonly reveal?: RevealPath | null
+}
+
+/**
+ * Compose a new rule, copy it out, or ask the host to create it.
+ *
+ * Everything factual about a destination comes from the payload: the directories,
+ * their extensions, and the states each one can express were resolved on the host
+ * from the same generation module the plugin's scan table uses, because this half
+ * cannot import it. The form's jobs are to collect a draft, ask for a preview
+ * whenever it changes, and offer the ways out: the bytes, the path, the file
+ * manager, and - for the conventions ticked in the batch - a create.
+ *
+ * This half never writes a file and never names one: pressing create sends the
+ * same drafts that were previewed, and the host's rule-create module decides
+ * every destination, prechecks the whole batch and refuses as a whole. The
+ * batch lists one row per convention in the tier on screen, grouped by family,
+ * with the rows that cannot be used greyed out and the host-derived reason
+ * beside them.
+ *
+ * A refusal is shown where it happened rather than swallowed: a file name the
+ * target would not read back is an error beside the name field, a family whose
+ * state needs a value it does not have is an error in the preview area, and a
+ * batch that wrote nothing answers with its own reason under the create button.
+ * The preview is requested on every change rather than on submit, so what is on
+ * screen is always what the host just composed.
+ */
+export function NewRuleWizard(props: NewRuleWizardProps) {
+  const { t, sources, targets, preview, previewing, onPreview, creation, creating, onCreate, onClose } = props
+  const [sourceKey, setSourceKey] = useState<string>(() =>
+    sources.some((source) => source.key === WIZARD_DEFAULT_SOURCE)
+      ? WIZARD_DEFAULT_SOURCE
+      : (sources[0]?.key ?? ''))
+  const [scope, setScope] = useState<WizardScope>(WIZARD_DEFAULT_SCOPE)
+  const [draft, setDraft] = useState<RuleDraft>({ name: '', description: '', body: '', state: 'always' })
+  const [note, setNote] = useState<string | null>(null)
+  // The other conventions to create for, on top of the one being composed. The
+  // composed one is always in the batch, so it never needs a checkbox; these are
+  // the extra rows the user ticked. Keys rather than rows, because the tier can
+  // change under them.
+  const [extra, setExtra] = useState<readonly string[]>([])
+  // Per-row state, when it differs from what the row would default to.
+  const [rowStates, setRowStates] = useState<Record<string, RuleDraftState>>({})
+
+  const targetsHere = targets.filter((target) => target.sourceKey === sourceKey && target.scope === scope)
+  const states = targetsHere[0]?.states ?? []
+  const extension = targetsHere[0]?.extension ?? ''
+  // The batch table for the tier on screen, and the family groups it renders in.
+  const candidates = wizardCandidates(sources, targets, scope, props.projectRoot ?? null)
+  const families = candidatesByFamily(candidates)
+  const focusedKey = candidateKey(sourceKey, scope)
+  /** The state a row will send: the form's for the composed one, else its own. */
+  const stateOf = (candidate: WizardCandidate): RuleDraftState =>
+    candidate.key === focusedKey ? draft.state : (rowStates[candidate.key] ?? candidate.states[0] ?? draft.state)
+  const picked = candidates.filter((candidate) =>
+    candidate.reason === null && (candidate.key === focusedKey || extra.includes(candidate.key)))
+  const requests: RuleCreateRequest[] = picked.map((candidate) => ({
+    sourceKey: candidate.source.key, scope: candidate.scope, draft: { ...draft, state: stateOf(candidate) },
+  }))
+  // Clearing the field falls back to the title instead of asking the host to
+  // validate an empty name: the ticket's default is the title, and an empty
+  // input is how a user asks for it.
+  const fileName = draft.fileName ?? draft.name
+
+  const copy: CopyText = props.copy ?? copyText
+  const reveal: RevealPath | null = props.reveal === undefined ? remoteRevealOpener(props.ctx) : props.reveal
+
+  const ask = (next: RuleDraft, key: string, tier: WizardScope): void => {
+    setDraft(next)
+    onPreview({ sourceKey: key, scope: tier, draft: next })
+  }
+
+  /** The states another source or tier offers, so the draft's state stays legal. */
+  const statesFor = (key: string, tier: WizardScope): readonly RuleDraftState[] =>
+    targets.find((target) => target.sourceKey === key && target.scope === tier)?.states ?? []
+
+  const pickSource = (key: string): void => {
+    setSourceKey(key)
+    const allowed = statesFor(key, scope)
+    const state = allowed.includes(draft.state) ? draft.state : (allowed[0] ?? draft.state)
+    ask({ ...draft, state }, key, scope)
+  }
+
+  const pickScope = (tier: WizardScope): void => {
+    setScope(tier)
+    // The batch lists one tier at a time, so its ticks do not carry across: the
+    // same convention in the other tier is a different row with its own states.
+    setExtra([])
+    const allowed = statesFor(sourceKey, tier)
+    const state = allowed.includes(draft.state) ? draft.state : (allowed[0] ?? draft.state)
+    ask({ ...draft, state }, sourceKey, tier)
+  }
+
+  /** Sets one row's state without touching the composed draft's. */
+  const setRowState = (key: string, state: RuleDraftState): void => {
+    setRowStates((current) => ({ ...current, [key]: state }))
+  }
+
+  /** Ticks or unticks one extra convention in the batch. */
+  const toggleExtra = (key: string): void => {
+    setExtra((current) => current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key])
+  }
+
+  const copyIt = (text: string): void => {
+    void copy(text).then((outcome) => { setNote(t(COPY_LABEL[outcome])) })
+  }
+
+  const showIt = (directory: string): void => {
+    // The button that calls this is rendered only when an opener was resolved
+    // for this very render, so the assertion restates that branch.
+    void (reveal as RevealPath)(directory).then((opened) => {
+      if (opened) {
+        setNote(t('wizard.revealed'))
+        return
+      }
+      void copy(directory).then(() => { setNote(t('wizard.revealFailed')) })
+    })
+  }
+
+  return (
+    <section className="dshrm-wizard" aria-label={t('wizard.title')}>
+      <div className="dshrm-wizard-head">
+        <h2 className="dshrm-wizard-title">{t('wizard.title')}</h2>
+        <button type="button" className="dshrm-btn" onClick={onClose}>{t('wizard.close')}</button>
+      </div>
+      <p className="dshrm-note">{t('wizard.intro')}</p>
+      <div className="dshrm-wizard-grid">
+        <label className="dshrm-wizard-field">
+          <span className="dshrm-field-l">{t('wizard.source')}</span>
+          <select className="dshrm-wizard-input" value={sourceKey} onChange={(event) => pickSource(event.currentTarget.value)}>
+            {sources.map((source) => <option key={source.key} value={source.key}>{source.label}</option>)}
+          </select>
+        </label>
+        <label className="dshrm-wizard-field">
+          <span className="dshrm-field-l">{t('wizard.scope')}</span>
+          <select className="dshrm-wizard-input" value={scope} onChange={(event) => pickScope(event.currentTarget.value === 'user' ? 'user' : 'project')}>
+            <option value="project">{t('scope.project')}</option>
+            <option value="user">{t('scope.user')}</option>
+          </select>
+        </label>
+        <label className="dshrm-wizard-field">
+          <span className="dshrm-field-l">{t('wizard.state')}</span>
+          <select className="dshrm-wizard-input" value={draft.state} disabled={states.length === 0}
+            onChange={(event) => ask({ ...draft, state: asDraftState(event.currentTarget.value) }, sourceKey, scope)}>
+            {states.map((state) => <option key={state} value={state}>{t(WIZARD_STATE_LABEL[state])}</option>)}
+          </select>
+        </label>
+      </div>
+      {/* The project tier needs a directory to be a project: the host finds it
+          by walking up for a .git, and with none there is no project root to
+          hang a rules directory on. Saying so is better than an empty preview
+          that looks like a bug. */}
+      {scope === 'project' && (props.projectRoot ?? null) === null
+        ? <p className="dshrm-note">{t('wizard.noProjectRoot')}</p>
+        : null}
+      <label className="dshrm-wizard-field">
+        <span className="dshrm-field-l">{t('wizard.name')}</span>
+        <input className="dshrm-wizard-input" value={draft.name}
+          onChange={(event) => ask({ ...draft, name: event.currentTarget.value }, sourceKey, scope)} />
+      </label>
+      <label className="dshrm-wizard-field">
+        <span className="dshrm-field-l">{t('wizard.fileName')}</span>
+        <input className="dshrm-wizard-input" value={fileName}
+          onChange={(event) => ask({ ...draft, fileName: event.currentTarget.value === '' ? undefined : event.currentTarget.value }, sourceKey, scope)} />
+      </label>
+      {extension === '' ? null : <p className="dshrm-note">{format(t('wizard.extension'), { ext: extension })}</p>}
+      <label className="dshrm-wizard-field">
+        <span className="dshrm-field-l">{t('wizard.description')}</span>
+        <input className="dshrm-wizard-input" value={draft.description}
+          onChange={(event) => ask({ ...draft, description: event.currentTarget.value }, sourceKey, scope)} />
+      </label>
+      <label className="dshrm-wizard-field">
+        <span className="dshrm-field-l">{t('wizard.glob')}</span>
+        <input className="dshrm-wizard-input" value={draft.glob ?? ''}
+          onChange={(event) => ask({ ...draft, glob: event.currentTarget.value }, sourceKey, scope)} />
+      </label>
+      <label className="dshrm-wizard-field">
+        <span className="dshrm-field-l">{t('wizard.body')}</span>
+        <textarea className="dshrm-wizard-input dshrm-wizard-body" rows={6} value={draft.body}
+          onChange={(event) => ask({ ...draft, body: event.currentTarget.value }, sourceKey, scope)} />
+      </label>
+      {states.length === 1 && states[0] === 'always' ? <p className="dshrm-note">{t('wizard.alwaysOnly')}</p> : null}
+      <div className="dshrm-wizard-preview">
+        {preview === null
+          ? <p className="dshrm-note">{previewing ? t('wizard.composing') : t('wizard.idle')}</p>
+          : preview.ok
+            ? (
+              <div className="dshrm-wizard-files">
+                <p className="dshrm-note">{format(t('wizard.fileCount'), { n: preview.files.length })}</p>
+                {preview.files.map((file) => (
+                  <div className="dshrm-wizard-file" key={file.path}>
+                    <div className="dshrm-wizard-file-head">
+                      <code className="dshrm-wizard-path">{file.path}</code>
+                      <div className="dshrm-wizard-tools">
+                        <button type="button" className="dshrm-btn" onClick={() => copyIt(file.content)}>{t('wizard.copyContent')}</button>
+                        <button type="button" className="dshrm-btn" onClick={() => copyIt(file.path)}>{t('wizard.copyPath')}</button>
+                        {reveal === null
+                          ? null
+                          : <button type="button" className="dshrm-btn" onClick={() => showIt(file.directory)}>{t('wizard.reveal')}</button>}
+                      </div>
+                    </div>
+                    <pre className="dshrm-wizard-bytes">{file.content}</pre>
+                  </div>
+                ))}
+              </div>
+            )
+            : <p className="dshrm-error" role="alert">{refusalText(t, preview)}</p>}
+        {note === null ? null : <p className="dshrm-note" role="status">{note}</p>}
+      </div>
+      <div className="dshrm-wizard-batch">
+        <p className="dshrm-note">{t('wizard.batchIntro')}</p>
+        {families.map((group) => (
+          <div className="dshrm-wizard-family" key={group.family}>
+            <p className="dshrm-wizard-family-l">{group.family}</p>
+            {group.rows.map((candidate) => (
+              <div className={candidate.reason === null ? 'dshrm-wizard-candidate' : 'dshrm-wizard-candidate dshrm-wizard-candidate-off'} key={candidate.key}>
+                {candidate.key === focusedKey
+                  ? <span className="dshrm-wizard-included">{t('wizard.included')}</span>
+                  : (
+                    <input
+                      type="checkbox" className="dshrm-wizard-pick" aria-label={candidate.source.label}
+                      disabled={candidate.reason !== null}
+                      checked={candidate.reason === null && extra.includes(candidate.key)}
+                      onChange={() => toggleExtra(candidate.key)} />
+                  )}
+                <span className="dshrm-wizard-candidate-name">{candidate.source.label}</span>
+                {candidate.reason === null
+                  ? (
+                    <>
+                      <select
+                        className="dshrm-wizard-input dshrm-wizard-candidate-state" value={stateOf(candidate)}
+                        onChange={(event) => setRowState(candidate.key, asDraftState(event.currentTarget.value))}>
+                        {candidate.states.map((state) => <option key={state} value={state}>{t(WIZARD_STATE_LABEL[state])}</option>)}
+                      </select>
+                      <span className="dshrm-note dshrm-wizard-candidate-dir">{candidate.directories.join(' · ')}</span>
+                    </>
+                  )
+                  : <span className="dshrm-note dshrm-wizard-candidate-why">{t(candidate.reason)}</span>}
+              </div>
+            ))}
+          </div>
+        ))}
+        <button
+          type="button" className="dshrm-btn dshrm-wizard-create" disabled={creating || picked.length === 0}
+          onClick={() => onCreate(requests)}>
+          {creating ? t('wizard.creating') : format(t('wizard.create'), { n: picked.length })}
+        </button>
+        {creation === null
+          ? null
+          : creation.ok
+            ? (
+              <div className="dshrm-wizard-created">
+                <p className="dshrm-note" role="status">{format(t('wizard.created'), { n: creation.created.length })}</p>
+                {creation.created.map((file) => (
+                  <div className="dshrm-wizard-file dshrm-wizard-created-file" key={file.path}>
+                    <div className="dshrm-wizard-file-head">
+                      <code className="dshrm-wizard-path">{file.path}</code>
+                      <div className="dshrm-wizard-tools">
+                        <button type="button" className="dshrm-btn" onClick={() => copyIt(file.path)}>{t('wizard.copyPath')}</button>
+                        {reveal === null
+                          ? null
+                          : <button type="button" className="dshrm-btn" onClick={() => showIt(file.path)}>{t('wizard.reveal')}</button>}
+                      </div>
+                    </div>
+                    <p className="dshrm-note">{format(t('wizard.bytes'), { n: file.bytes })}</p>
+                  </div>
+                ))}
+              </div>
+            )
+            : <p className="dshrm-error" role="alert">{createRefusalText(t, creation.refusal)}</p>}
+      </div>
+    </section>
+  )
+}
+export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, selectedWorkspace = null, onSelectWorkspace, state, onRetry, refreshing = false, onRefresh, onSetRuleState, onToggleSource, pending, error, scanDiagnostics = [], truncated = false, entryLocation = 'both', onSetEntryLocation, entryPending = false, writeSources, writeTargets, projectRoot, preview, previewing, onPreview, creation, creating = false, onCreate }: RulesPanelProps & {
   rules: readonly RuleRow[]
   sources: readonly RuleSourceRow[]
   workspace: { readonly path: string | null; readonly source: string; readonly options?: readonly string[] }
@@ -370,6 +968,28 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
   readonly onSetEntryLocation?: (location: RulesEntryLocation) => void
   /** True while the move is in flight, so the control cannot be clicked twice. */
   readonly entryPending?: boolean
+  /**
+   * The new-rule wizard's contract, resolved on the host.
+   *
+   * Every one of these is optional together: a host built before the wizard
+   * sends none of them, and the panel then offers no door rather than a form
+   * with no destinations. The directories, their extensions and the states each
+   * one can express all arrive here because the browser half cannot compute
+   * them - it must not import the generation module, which reaches into
+   * node:fs.
+   */
+  readonly writeSources?: readonly RuleWriteSource[]
+  readonly writeTargets?: readonly RuleWriteTargetRow[]
+  /** The project root the targets were resolved against; null means none. */
+  readonly projectRoot?: string | null
+  /** The last preview the host answered, or null before the first request. */
+  readonly preview?: RulePreviewResult | null
+  readonly previewing?: boolean
+  readonly onPreview?: (request: RulePreviewRequest) => void
+  /** The last create batch the host answered, or null before the first one. */
+  readonly creation?: RuleCreation | null
+  readonly creating?: boolean
+  readonly onCreate?: (requests: readonly RuleCreateRequest[]) => void
 }) {
   const [query, setQuery] = useState('')
   // The project tier, not "all": a host with no user-level sources would
@@ -383,6 +1003,10 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
   // The findings list is the long form of one number in the stat bar, so it
   // starts folded: a walk with a dozen skips must not push the rules off screen.
   const [scanDiagOpen, setScanDiagOpen] = useState(false)
+  // The wizard is a fold under the header, not a route of its own: it is a
+  // composing aid, and everything the panel already showed must stay in place
+  // while it is open.
+  const [wizardOpen, setWizardOpen] = useState(false)
 
   // A failed or empty read must still say something: a blank panel is
   // indistinguishable from a broken plugin.
@@ -473,6 +1097,29 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
   // list is the normal case and must not grow a control that does nothing.
   const workspaceOptions = (workspace.options ?? []).filter((option) => option !== workspace.path)
 
+  // Built once per render, and only when the host sent the contract: a host
+  // built before the wizard has no conventions to offer, and an empty form is
+  // worse than no button. The narrowing here is also what lets the wizard's
+  // onPreview be a required prop without an assertion.
+  const wizard = onPreview === undefined || onCreate === undefined || (writeSources ?? []).length === 0
+    ? null
+    : (
+      <NewRuleWizard
+        t={t}
+        ctx={ctx}
+        sources={writeSources ?? []}
+        targets={writeTargets ?? []}
+        projectRoot={projectRoot ?? null}
+        preview={preview ?? null}
+        previewing={previewing ?? false}
+        onPreview={onPreview}
+        creation={creation ?? null}
+        creating={creating ?? false}
+        onCreate={onCreate}
+        onClose={() => setWizardOpen(false)}
+      />
+    )
+
   return (
     <div className="dshrm-panel">
       <header className="dshrm-head">
@@ -507,6 +1154,16 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
               <span className="dshrm-refresh-ico" aria-hidden="true">⟳</span>
               {refreshing ? t('refreshing') : t('refresh')}
             </button>
+            {/* The wizard's door sits beside the refresh: both act on the panel
+                as a whole. It is the same null check the wizard itself uses, so
+                the door and the room cannot disagree. */}
+            {wizard === null
+              ? null
+              : (
+                <button type="button" className="dshrm-btn dshrm-newrule" aria-expanded={wizardOpen} onClick={() => setWizardOpen((open) => !open)}>
+                  {wizardOpen ? t('wizard.close') : t('wizard.open')}
+                </button>
+              )}
           </div>
         </div>
         <p className="dshrm-sub">{t('subtitle')}</p>
@@ -538,6 +1195,8 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
           )
           : null}
       </header>
+
+      {wizardOpen ? wizard : null}
 
       <div className="dshrm-stats">
         <div className="dshrm-stat">
@@ -999,6 +1658,13 @@ export async function fetchRules(
     // An unrecognized location falls back to the layout every earlier build
     // had, rather than to one that would hide the entry.
     entryLocation: isRulesEntryLocation(payload.entryLocation) ? payload.entryLocation : 'both',
+    // The wizard's destinations ride with every document, including a plain
+    // read. They are passed through rather than defaulted: a host that predates
+    // the wizard must keep answering exactly the document it always did, and
+    // the panel already reads an absent list as "no wizard".
+    ...(Array.isArray(payload.writeSources) ? { writeSources: payload.writeSources } : {}),
+    ...(Array.isArray(payload.writeTargets) ? { writeTargets: payload.writeTargets } : {}),
+    ...(typeof payload.projectRoot === 'string' ? { projectRoot: payload.projectRoot } : {}),
   }
 }
 
@@ -1029,6 +1695,18 @@ export async function postAction(
     truncated: payload.truncated === true,
     workspace: payload.workspace ?? { path: null, source: 'none' },
     entryLocation: isRulesEntryLocation(payload.entryLocation) ? payload.entryLocation : 'both',
+    ...(Array.isArray(payload.writeSources) ? { writeSources: payload.writeSources } : {}),
+    ...(Array.isArray(payload.writeTargets) ? { writeTargets: payload.writeTargets } : {}),
+    ...(typeof payload.projectRoot === 'string' ? { projectRoot: payload.projectRoot } : {}),
+    // Only the host can compose the file, and it answers a preview request with
+    // the composition beside the document; an older host simply has no such
+    // field, which the panel reads as nothing composed yet.
+    ...(isPreviewResult(payload.preview) ? { preview: payload.preview } : {}),
+    // A create answer comes back on the same document: the files it made, or the
+    // reason it made none. Absent on every other response, so nothing else has to
+    // distinguish "no create happened" from "a create happened and refused".
+    ...(isCreatedFiles(payload.created) ? { created: payload.created } : {}),
+    ...(isCreateRefusal(payload.refusal) ? { refusal: payload.refusal } : {}),
   }
 }
 
@@ -1056,6 +1734,16 @@ export function useRules(route: string = RULES_ROUTE) {
   // satisfied, and the forced flag then never reached the request.
   const [refreshTick, setRefreshTick] = useState(0)
   const servedRefresh = useRef(0)
+  // The last composition the host answered, and a counter that decides which
+  // answer may land. Every keystroke asks for a preview, and the host answers
+  // in whatever order it finishes: an older answer on screen beside newer text
+  // would show a file that is not the one being composed.
+  const [preview, setPreview] = useState<RulePreviewResult | null>(null)
+  const previewSeq = useRef(0)
+  // The last create batch the host answered. Unlike the preview this is not
+  // order-sensitive - only one batch is ever in flight, and its answer is a
+  // record of files that now exist rather than a composition that can go stale.
+  const [creation, setCreation] = useState<RuleCreation | null>(null)
 
   const EMPTY: RulesPayload = { rules: [], sources: [], scannedAt: 0, diagnostics: [], truncated: false, workspace: { path: null, source: 'none' }, entryLocation: 'both' }
 
@@ -1107,21 +1795,31 @@ export function useRules(route: string = RULES_ROUTE) {
     return () => { alive.current = false }
   }, [])
 
-  /** Send one action, then reconcile or roll back. */
-  const send = useCallback(async (action: RulesAction, toggling: string) => {
+  /**
+   * Send one action, then reconcile or roll back.
+   *
+   * The refreshed document is returned as well as stored, so a caller that
+   * needs something out of the answer - the preview, which is not part of the
+   * document - does not have to read state that another send may have already
+   * replaced. null means the write did not happen: it failed, or the panel was
+   * gone by the time it settled.
+   */
+  const send = useCallback(async (action: RulesAction, toggling: string): Promise<RulesPayload | null> => {
     const before = payloadRef.current
     setPending((current) => [...current, toggling])
     setError(null)
     setPayload(optimistic(before, action))
     try {
       const next = await postAction(action, route, undefined, workspacePath)
-      if (!alive.current) return
+      if (!alive.current) return null
       setPayload(next)
+      return next
     } catch (cause) {
-      if (!alive.current) return
+      if (!alive.current) return null
       // Roll back to exactly what the host last confirmed.
       setPayload(before)
       setError(cause instanceof Error ? cause.message : String(cause))
+      return null
     } finally {
       if (alive.current) setPending((current) => current.filter((key) => key !== toggling))
     }
@@ -1151,12 +1849,52 @@ export function useRules(route: string = RULES_ROUTE) {
     void send({ action: 'setEntry', location }, 'entry:' + location)
   }, [send])
 
+  /**
+   * Ask the host to compose the draft and say where it would go.
+   *
+   * A preview is not a write and is not optimistic: nothing on screen claims
+   * the file exists, so there is nothing to reconcile until the host answers.
+   * The answer is stored only when it is the newest request's, so typing fast
+   * cannot leave an older composition under newer text.
+   */
+  const previewRule = useCallback((request: RulePreviewRequest) => {
+    const seq = previewSeq.current + 1
+    previewSeq.current = seq
+    void send({ action: 'previewRule', sourceKey: request.sourceKey, scope: request.scope, draft: request.draft }, 'preview')
+      .then((next) => {
+        if (next === null || !alive.current || seq !== previewSeq.current) return
+        setPreview(isPreviewResult(next.preview) ? next.preview : null)
+      })
+  }, [send])
+
+  /**
+   * Ask the host to create the batch.
+   *
+   * The batch is not optimistic either: no row claims a file exists until the
+   * host says it wrote one. The answer is held whole - the files, or the reason
+   * there are none - because a create is a commit, not a composition that later
+   * keystrokes can invalidate. A dropped connection leaves the previous answer
+   * in place rather than reporting success.
+   */
+  const createRules = useCallback((requests: readonly RuleCreateRequest[]) => {
+    void send({ action: 'createRules', requests }, 'create').then((next) => {
+      if (next === null || !alive.current) return
+      if (isCreatedFiles(next.created)) setCreation({ ok: true, created: next.created })
+      else if (isCreateRefusal(next.refusal)) setCreation({ ok: false, refusal: next.refusal })
+    })
+  }, [send])
+
   return {
     rules: payload.rules, sources: payload.sources, scannedAt: payload.scannedAt,
     scanDiagnostics: payload.diagnostics ?? [], truncated: payload.truncated === true,
     workspace: payload.workspace, entryLocation: payload.entryLocation,
     state, retry, refresh, refreshing, setPayload, pending, error, setRuleState, toggleSource,
     selectedWorkspace: workspacePath, selectWorkspace, setEntryLocation,
+    writeSources: payload.writeSources ?? [], writeTargets: payload.writeTargets ?? [],
+    projectRoot: payload.projectRoot ?? null, preview,
+    // The form says a composition is on its way; it must not also look idle.
+    previewing: pending.includes('preview'), previewRule,
+    creation, creating: pending.includes('create'), createRules,
   }
 }
 
@@ -1190,7 +1928,8 @@ export function register(ctx: Context, t: (key: string) => string): () => void {
     const {
       rules, sources, workspace, scannedAt, state, retry, refresh, refreshing, pending, error,
       setRuleState, toggleSource, selectedWorkspace, selectWorkspace, scanDiagnostics, truncated,
-      entryLocation, setEntryLocation,
+      entryLocation, setEntryLocation, writeSources, writeTargets, projectRoot, preview, previewing,
+      previewRule, creation, creating, createRules,
     } = useRules()
     return (
       <RulesPanel
@@ -1215,6 +1954,15 @@ export function register(ctx: Context, t: (key: string) => string): () => void {
         entryLocation={entryLocation}
         onSetEntryLocation={setEntryLocation}
         entryPending={pending.some((key) => key.startsWith('entry:'))}
+        writeSources={writeSources}
+        writeTargets={writeTargets}
+        projectRoot={projectRoot}
+        preview={preview}
+        previewing={previewing}
+        onPreview={previewRule}
+        creation={creation}
+        creating={creating}
+        onCreate={createRules}
       />
     )
   }
@@ -1469,6 +2217,64 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'entry.settings': 'Settings',
     'entry.sidebar': 'Sidebar',
     'entry.both': 'Both places',
+    // The new-rule wizard. The form composes and copies; it never writes a
+    // file, so nothing here says "save".
+    'wizard.open': 'New rule',
+    'wizard.close': 'Close',
+    'wizard.title': 'New rule',
+    'wizard.intro': 'Compose a rule here and copy it into place yourself: this panel never writes a rule file. Every destination below was resolved by the host, from the same table the scan uses.',
+    'wizard.source': 'Convention',
+    'wizard.scope': 'Scope',
+    'wizard.state': 'State',
+    'wizard.name': 'Title',
+    'wizard.fileName': 'File name',
+    'wizard.extension': 'This destination reads {ext} files; the extension is forced.',
+    'wizard.description': 'Description',
+    'wizard.glob': 'File pattern',
+    'wizard.body': 'Body',
+    'wizard.alwaysOnly': 'This convention has no frontmatter, so its file can only be always on. Once it exists you can set it to on demand or disabled from its own row - that writes state.json only.',
+    'wizard.idle': 'Start typing: the destinations and their exact bytes appear here.',
+    'wizard.composing': 'Composing…',
+    'wizard.fileCount': 'One draft, {n} destination(s)',
+    'wizard.copyContent': 'Copy contents',
+    'wizard.copyPath': 'Copy path',
+    'wizard.reveal': 'Show in file manager',
+    'wizard.revealed': 'Opened the folder.',
+    'wizard.revealFailed': 'No file manager here; the path went to the clipboard instead.',
+    'wizard.copied': 'Copied.',
+    'wizard.copiedFallback': 'Copied (the clipboard API was unavailable, so the fallback ran).',
+    'wizard.copyFailed': 'Could not copy; select the text and copy it yourself.',
+    'wizard.noProjectRoot': 'No project root was found (a project is the nearest directory holding a .git), so only the global scope can take a new file here.',
+    'wizard.state.always': 'Always on',
+    'wizard.state.requested': 'On demand',
+    'wizard.state.off': 'Disabled (enabled: false)',
+    'wizard.err.empty': 'The file name is empty.',
+    'wizard.err.separator': 'The file name cannot contain a path separator.',
+    'wizard.err.hidden': 'The file name cannot start with a dot; hidden files are not scanned.',
+    'wizard.err.parent': 'The file name cannot contain "..".',
+    'wizard.err.reserved': 'That is a Windows reserved device name.',
+    'wizard.err.tooLong': 'The file name is too long.',
+    'wizard.err.extension': 'This destination accepts only the extension shown above.',
+    'wizard.err.noTarget': 'This convention has no directory of its own at this scope, so it cannot take a new file here.',
+    'wizard.batchIntro': 'Tick every other convention that should get the same text. Each one gets its own file, written only when you press Create.',
+    'wizard.included': 'being edited',
+    'wizard.create': 'Create {n} file(s)',
+    'wizard.creating': 'Creating…',
+    'wizard.created': 'Created {n} file(s).',
+    'wizard.bytes': '{n} bytes',
+    'wizard.createErr.empty': 'No rule was asked for.',
+    'wizard.createErr.noProjectRoot': 'No project root here, so the project scope cannot take a new file.',
+    'wizard.createErr.noTarget': 'This convention has no directory at this scope.',
+    'wizard.createErr.exists': 'A file with that name is already there. The plugin never overwrites one; pick another name.',
+    'wizard.createErr.notWritable': 'The nearest existing folder is not writable.',
+    'wizard.createErr.duplicate': 'Two conventions resolved to the same path.',
+    'wizard.createErr.tooMany': 'Too many files in one batch.',
+    'wizard.createErr.render': 'The draft could not be composed for this convention (a required field is empty).',
+    'wizard.createErr.writeFailed': 'Writing failed; nothing from this batch was kept.',
+    'wizard.grey.tier': 'This convention has no such scope.',
+    'wizard.grey.root': 'No project root, so the project scope is unavailable.',
+    'wizard.grey.target': 'No directory at this scope.',
+    'wizard.grey.states': 'No state this convention can express.',
   },
   zh: {
     title: '规则',
@@ -1581,6 +2387,62 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'entry.settings': '设置页',
     'entry.sidebar': '侧边栏',
     'entry.both': '两处都显示',
+    'wizard.open': '新建规则',
+    'wizard.close': '关闭',
+    'wizard.title': '新建规则',
+    'wizard.intro': '在这里起草规则，然后自己把内容复制进目标文件：本面板不会写任何规则文件。下面的每个落点都由宿主算好，和扫描用的是同一张表。',
+    'wizard.source': '约定',
+    'wizard.scope': '作用域',
+    'wizard.state': '档位',
+    'wizard.name': '标题',
+    'wizard.fileName': '文件名',
+    'wizard.extension': '这个落点只读 {ext} 文件，扩展名会被强制。',
+    'wizard.description': '描述',
+    'wizard.glob': '匹配范围',
+    'wizard.body': '正文',
+    'wizard.alwaysOnly': '这个约定没有 frontmatter，文件只能常驻；建好之后可以在它那一行用四态控件改成按需或停用 —— 那只写 state.json。',
+    'wizard.idle': '开始输入后，落点与逐字节内容会显示在这里。',
+    'wizard.composing': '生成中…',
+    'wizard.fileCount': '一份草稿，{n} 处落点',
+    'wizard.copyContent': '复制内容',
+    'wizard.copyPath': '复制路径',
+    'wizard.reveal': '在文件管理器里显示',
+    'wizard.revealed': '已打开该目录。',
+    'wizard.revealFailed': '这里用不了文件管理器；路径已复制到剪贴板。',
+    'wizard.copied': '已复制。',
+    'wizard.copiedFallback': '已复制（剪贴板 API 不可用，走了降级通道）。',
+    'wizard.copyFailed': '复制失败；请手动选中文本复制。',
+    'wizard.noProjectRoot': '没有找到项目根（项目根是最近的含 .git 的目录），这里只有全局作用域能新建文件。',
+    'wizard.state.always': '常驻',
+    'wizard.state.requested': '按需',
+    'wizard.state.off': '停用（enabled: false）',
+    'wizard.err.empty': '文件名为空。',
+    'wizard.err.separator': '文件名不能包含路径分隔符。',
+    'wizard.err.hidden': '文件名不能以点开头，隐藏文件不会被扫描。',
+    'wizard.err.parent': '文件名不能包含「..」。',
+    'wizard.err.reserved': '这是 Windows 保留设备名。',
+    'wizard.err.tooLong': '文件名太长。',
+    'wizard.err.extension': '这个落点只接受上面显示的扩展名。',
+    'wizard.err.noTarget': '这个约定在这一层没有可以新建文件的目录。',
+    'wizard.batchIntro': '勾选其他也要写同一份正文的约定。每个约定各得一个文件，只有按下「新建」才会真的写。',
+    'wizard.included': '正在编辑',
+    'wizard.create': '新建 {n} 个文件',
+    'wizard.creating': '新建中…',
+    'wizard.created': '已新建 {n} 个文件。',
+    'wizard.bytes': '{n} 字节',
+    'wizard.createErr.empty': '没有指定任何规则。',
+    'wizard.createErr.noProjectRoot': '这里没有项目根，项目级无法新建文件。',
+    'wizard.createErr.noTarget': '这个约定在这一层没有目录。',
+    'wizard.createErr.exists': '这个文件名已经存在。本插件绝不覆盖已有文件，请换一个名字。',
+    'wizard.createErr.notWritable': '最近的已存在目录不可写。',
+    'wizard.createErr.duplicate': '两个约定解析到了同一个路径。',
+    'wizard.createErr.tooMany': '一批里的文件太多了。',
+    'wizard.createErr.render': '这个约定无法生成本次草稿（有必填项为空）。',
+    'wizard.createErr.writeFailed': '写入失败；这一批已建的文件都没有留下。',
+    'wizard.grey.tier': '这个约定没有这一层。',
+    'wizard.grey.root': '没有项目根，项目级不可用。',
+    'wizard.grey.target': '这一层没有目录。',
+    'wizard.grey.states': '这个约定没有可以表达的档位。',
   },
 }
 

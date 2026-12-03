@@ -275,6 +275,61 @@ export interface RulesPayload {
    * the layout every earlier build already had.
    */
   readonly entryLocation: RulesEntryLocation
+  /**
+   * The conventions the new-rule wizard may generate for, in scan order.
+   *
+   * Computed by the host from `writeSources()` (src/rule-spec.ts), never by the
+   * panel: the browser half cannot import the generation module, which pulls
+   * `node:os` and `node:path` in through the scan table. Optional for the same
+   * reason the fields above are: a host built before the wizard sends none, and
+   * an absent list must read as "no wizard", not as an error.
+   */
+  readonly writeSources?: readonly RuleWriteSource[]
+  /**
+   * Every directory a new rule file could go in, both tiers, host-resolved.
+   *
+   * Each row carries the states that directory's family can express, so the
+   * panel offers choices the host would accept rather than a second copy of the
+   * family table. Project rows exist only when a project root was found
+   * (`findProjectRoot`, src/scan.ts:714-732); a null root means the tier is
+   * empty, exactly as it is for the scan.
+   */
+  readonly writeTargets?: readonly RuleWriteTargetRow[]
+  /**
+   * The project root every project-tier path was resolved against, or null.
+   *
+   * Null is the one case the panel has to word: with no `.git` above the
+   * workspace there is no project tier at all, and the wizard says so instead
+   * of offering a scope whose list would come back empty.
+   */
+  readonly projectRoot?: string | null
+  /**
+   * The answer to the `previewRule` action this response was asked for.
+   *
+   * Present only on the response to that action: a preview changes nothing, so
+   * its result rides back on the document the panel already reconciles rather
+   * than opening a second channel for it.
+   */
+  readonly preview?: RulePreviewResult
+  /**
+   * The files the `createRules` action just created, in the same answer.
+   *
+   * Present only on a successful create: the panel lists each path so the user
+   * can open it, and the rescan that follows the write is already reflected in
+   * the rules above. Absent on every other response, so a client that never
+   * creates anything never sees it.
+   */
+  readonly created?: readonly RuleCreatedFile[]
+  /**
+   * Why the `createRules` action wrote nothing, in its own answer.
+   *
+   * A refusal is deliberate, not a failure: the batch was refused as a whole
+   * before any file was opened, and `path` names the destination that caused it
+   * when one did. The two fields cannot both be present - a batch either created
+   * its files or refused - which is why they are not one union: each answer only
+   * has to say which half it is.
+   */
+  readonly refusal?: RuleCreateRefusal
 }
 
 /**
@@ -370,6 +425,19 @@ export type RulesAction =
   // No key and no scope: the location is one setting for the whole panel, not a
   // per-source switch, so it cannot borrow the guards the other two share.
   | { readonly action: 'setEntry'; readonly location: RulesEntryLocation }
+  // Composes a rule and hands back its exact bytes; it writes nothing. It
+  // travels on this route because a preview is answered with the document the
+  // panel already reconciles, and because the host half is the only half that
+  // can resolve a target or render a family: the browser bundle cannot import
+  // the generation module at all (src/rule-spec.ts reaches node built-ins
+  // through src/scan.ts).
+  | { readonly action: 'previewRule'; readonly sourceKey: string; readonly scope: RuleScope; readonly draft: RuleDraft }
+  // The one action in this plugin that writes a rule file. It is still not a
+  // write path through the panel: the browser half sends the same draft it
+  // previewed, and src/rule-create.ts - the only module that opens a rule file,
+  // always with 'wx' - decides, prechecks the whole batch and refuses as a whole.
+  // The host fills in the project root; the client never names a path.
+  | { readonly action: 'createRules'; readonly requests: readonly RuleCreateRequest[] }
 
 /**
  * The generation families the new-rule wizard renders through.
@@ -422,6 +490,19 @@ export interface RuleWriteTarget {
 }
 
 /**
+ * One target as the panel receives it: the directory plus what may be said there.
+ *
+ * `states` is `availableStates()` (src/rule-spec.ts) for this exact directory,
+ * computed on the host. The split exists because the generation module builds
+ * `RuleWriteTarget` itself and knows nothing about the panel: the wizard's map
+ * from a target to its choices is added on the way out, so the family table has
+ * one home instead of one per half.
+ */
+export interface RuleWriteTargetRow extends RuleWriteTarget {
+  readonly states: RuleWriteStates
+}
+
+/**
  * The state a rule is created in: always-on, on demand, or never.
  *
  * These are the three of the panel's four states a freshly written file can
@@ -469,4 +550,84 @@ export type RuleFileNameError =
 export type RuleFileNameResult =
   | { readonly ok: true; readonly fileName: string }
   | { readonly ok: false; readonly code: RuleFileNameError; readonly message: string }
+
+/** What the wizard asks the host to compose. */
+export interface RulePreviewRequest {
+  readonly sourceKey: string
+  readonly scope: RuleScope
+  readonly draft: RuleDraft
+}
+
+/** One file the wizard would write, at the byte level. */
+export interface RulePreviewFile {
+  /** Absolute path of the file, directory and normalized name joined. */
+  readonly path: string
+  /** The directory that would hold it; what "show in the file manager" opens. */
+  readonly directory: string
+  /** The exact bytes `renderRuleFile` produced for this target. */
+  readonly content: string
+}
+
+/**
+ * Why a preview was refused.
+ *
+ * The file-name codes come straight from `fileNameFor`; `no-target` means the
+ * convention has no directory in this tier (most often: no project root was
+ * found), and `render` carries whatever the family renderer refused, such as a
+ * blank description on a state that cannot be expressed without one.
+ */
+export type RulePreviewFailure = RuleFileNameError | 'no-target' | 'render'
+
+/**
+ * The host's answer to one `previewRule` action.
+ *
+ * A refusal is a normal answer rather than a transport error: the wizard shows
+ * the reason beside the field that caused it, and nothing was written.
+ */
+export type RulePreviewResult =
+  | { readonly ok: true; readonly fileName: string; readonly files: readonly RulePreviewFile[] }
+  | { readonly ok: false; readonly code: RulePreviewFailure; readonly message: string }
+
+/**
+ * One new rule the wizard asked the host to create.
+ *
+ * The same three fields the preview took: the host resolves the destinations,
+ * the file name and the bytes, so a request that is not exactly what was
+ * previewed can only differ by being stale, never by naming a path.
+ */
+export interface RuleCreateRequest {
+  readonly sourceKey: string
+  readonly scope: RuleScope
+  readonly draft: RuleDraft
+}
+
+/** A file the host created, reported back so the user can find it on disk. */
+export interface RuleCreatedFile {
+  readonly sourceKey: string
+  readonly scope: RuleScope
+  /** The absolute path that now exists. */
+  readonly path: string
+  readonly fileName: string
+  /** The exact byte count written, so the panel can show the file's own size. */
+  readonly bytes: number
+}
+
+/**
+ * Why a create batch wrote nothing.
+ *
+ * `code` is whatever `createRules` refused with - the file-name codes from
+ * `fileNameFor`, `no-target`/`no-project-root` for a tier with nowhere to
+ * land, `exists` when the target is already there, `not-writable` for an
+ * ancestor the user cannot write, `duplicate`/`too-many` for the batch
+ * itself, `render` for a family that refused the draft, `empty` for an empty
+ * batch and `write-failed` when a write was attempted and undone. `path` is
+ * the destination that caused it when one did, and null for batch-wide refusals.
+ */
+export interface RuleCreateRefusal {
+  readonly sourceKey: string
+  readonly scope: RuleScope
+  readonly path: string | null
+  readonly code: string
+  readonly message: string
+}
 

@@ -9,6 +9,7 @@
  * The same catalog is published over HTTP for the browser panel, which cannot
  * reach host memory directly.
  */
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -24,10 +25,12 @@ import { SOURCES } from './scan.ts'
 import { resolveWorkspace, type SessionsLike, type WorkspaceSource } from './workspace.ts'
 import { attachedRules, createTouches, touchedFilesOf, type AttachResult, type Touches } from './attach.ts'
 import { attachedNow, NO_ATTACHED } from './rule-layout.ts'
-import type { Diagnostic, Rule } from './types.ts'
+import type { Diagnostic, Rule, RuleScope } from './types.ts'
 import './types.ts'   // side effect: declares the 'rules-context' message source
 import type { Config } from './config.ts'
-import { ENTRY_ROUTE, RULES_ROUTE, isRulesEntryLocation, toPanelDiagnostics, type DiagnosticKind, type RuleDiagnosticRow, type RuleRow, type RuleSourceRow, type RulesAction, type RulesPayload } from './panel.ts'
+import { ENTRY_ROUTE, RULES_ROUTE, isRulesEntryLocation, toPanelDiagnostics, type DiagnosticKind, type RuleDiagnosticRow, type RuleDraft, type RulePreviewRequest, type RulePreviewResult, type RuleRow, type RuleSourceRow, type RulesAction, type RulesPayload, type RuleCreateRequest, type RuleWriteSource, type RuleWriteTargetRow } from './panel.ts'
+import { availableStates, fileNameFor, renderRuleFile, writeSources, writeTargets } from './rule-spec.ts'
+import { createRules } from './rule-create.ts'
 
 /** Cordis entry id; matches `cordis.patch.yml` and stays short by convention. */
 export const name = 'rules-manager'
@@ -200,6 +203,21 @@ function parseAction(value: unknown): RulesAction | null {
       state: override, scope: parseScope(candidate['scope']),
     }
   }
+  // Ahead of the `enabled` guard as well, and for the same reason: a preview
+  // carries a whole draft and no boolean. It writes nothing, so there is no
+  // state to protect here - only shapes to check before the renderer reads them.
+  if (candidate['action'] === 'previewRule') {
+    if (typeof candidate['sourceKey'] !== 'string' || candidate['sourceKey'] === '') return null
+    const scope = parseScope(candidate['scope'])
+    if (scope === undefined) return null
+    const draft = parseDraft(candidate['draft'])
+    return draft === null ? null : { action: 'previewRule', sourceKey: candidate['sourceKey'], scope, draft }
+  }
+  // Ahead of the `enabled` guard too: a batch carries drafts, not booleans.
+  if (candidate['action'] === 'createRules') {
+    const requests = parseCreateRequests(candidate['requests'])
+    return requests === null ? null : { action: 'createRules', requests }
+  }
   if (typeof candidate['enabled'] !== 'boolean') return null
   if (typeof candidate['key'] !== 'string' || candidate['key'] === '') return null
   if (candidate['action'] === 'setSource') {
@@ -216,6 +234,137 @@ function parseAction(value: unknown): RulesAction | null {
     }
   }
   return null
+}
+
+/**
+ * Validate the wizard's draft off the wire.
+ *
+ * Every field of the form is optional while it is being typed, so the check is
+ * about shapes rather than completeness: a blank title is a draft the renderer
+ * refuses with a code, while a missing `body` would reach it as `undefined` and
+ * throw a TypeError instead of answering. The optional two are omitted rather
+ * than set to `undefined`, so a host-side renderer sees the same object a
+ * hand-built draft would produce.
+ */
+function parseDraft(value: unknown): RuleDraft | null {
+  if (typeof value !== 'object' || value === null) return null
+  const candidate = value as Record<string, unknown>
+  const name = candidate['name']
+  const description = candidate['description']
+  const body = candidate['body']
+  const state = candidate['state']
+  if (typeof name !== 'string' || typeof description !== 'string' || typeof body !== 'string') return null
+  if (state !== 'always' && state !== 'requested' && state !== 'off') return null
+  const glob = candidate['glob']
+  const fileName = candidate['fileName']
+  if (glob !== undefined && typeof glob !== 'string') return null
+  if (fileName !== undefined && typeof fileName !== 'string') return null
+  return {
+    name, description, body, state,
+    ...(typeof glob === 'string' ? { glob } : {}),
+    ...(typeof fileName === 'string' ? { fileName } : {}),
+  }
+}
+
+/**
+ * Validate a create batch off the wire.
+ *
+ * Each entry is the same triplet a preview took, checked by the same parser, so
+ * a batch can only differ from what was previewed by being stale. An empty array
+ * is a batch the module refuses with its own `empty` code rather than a shape
+ * error: that refusal is an answer the panel already knows how to show, and it
+ * keeps the batch-level rules in the module that owns them.
+ */
+function parseCreateRequests(value: unknown): RuleCreateRequest[] | null {
+  if (!Array.isArray(value)) return null
+  const requests: RuleCreateRequest[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) return null
+    const candidate = item as Record<string, unknown>
+    const sourceKey = candidate['sourceKey']
+    if (typeof sourceKey !== 'string' || sourceKey === '') return null
+    const scope = parseScope(candidate['scope'])
+    if (scope === undefined) return null
+    const draft = parseDraft(candidate['draft'])
+    if (draft === null) return null
+    requests.push({ sourceKey, scope, draft })
+  }
+  return requests
+}
+
+/** The order the wizard section walks the two tiers in. */
+const WIZARD_SCOPES: readonly RuleScope[] = ['user', 'project']
+
+/**
+ * The wizard's table: the conventions it may create for, and where they write.
+ *
+ * Built on the host because the browser half cannot reach the generation module
+ * (src/rule-spec.ts pulls `node:os` and `node:path` in through the scan table,
+ * and lib/client.js is a browser bundle). Each target row carries the states its
+ * directory can express, so the family table keeps exactly one home.
+ *
+ * `projectRoot` is the directory `findProjectRoot` returned. A null root leaves
+ * the project tier empty rather than resolving it against the process's own
+ * directory, which is what the scan does as well (src/scan.ts:482-488).
+ */
+export function wizardSection(
+  projectRoot: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Pick<RulesPayload, 'writeSources' | 'writeTargets' | 'projectRoot'> {
+  const conventions: readonly RuleWriteSource[] = writeSources()
+  const targets: RuleWriteTargetRow[] = []
+  for (const source of conventions) {
+    for (const scope of WIZARD_SCOPES) {
+      for (const target of writeTargets(source.key, scope, projectRoot, env)) {
+        targets.push({ ...target, states: availableStates(target) })
+      }
+    }
+  }
+  return { writeSources: conventions, writeTargets: targets, projectRoot }
+}
+
+/**
+ * Compose one rule and return its exact bytes, or the reason it cannot be written.
+ *
+ * This is the whole of the wizard's host half, and it writes nothing: the
+ * plugin's promise is that only `state.json` is ever written, and here there is
+ * no write call to make. A refused file name, a convention with no directory in
+ * this tier, and a family renderer refusing a blank value it cannot express are
+ * all ordinary answers - the wizard shows each one beside the field that caused
+ * it rather than writing something the convention would not read back.
+ */
+export function previewRule(
+  request: RulePreviewRequest,
+  projectRoot: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): RulePreviewResult {
+  const targets = writeTargets(request.sourceKey, request.scope, projectRoot, env)
+  if (targets.length === 0) {
+    return { ok: false, code: 'no-target', message: '这个约定在这一层没有可以新建文件的目录' }
+  }
+  // Named per destination, exactly as src/rule-create.ts names them: one source
+  // can declare several directories in the same tier, and if those directories
+  // accept different extensions the first destination's name must not be put on
+  // all of them. A name any destination refuses refuses the whole preview.
+  const names: string[] = []
+  for (const target of targets) {
+    const named = fileNameFor(target, request.draft)
+    if (!named.ok) return named
+    names.push(named.fileName)
+  }
+  try {
+    return {
+      ok: true,
+      fileName: names[0]!,
+      files: targets.map((target, index) => ({
+        path: join(target.path, names[index]!),
+        directory: target.path,
+        content: renderRuleFile(target, request.draft),
+      })),
+    }
+  } catch (cause) {
+    return { ok: false, code: 'render', message: cause instanceof Error ? cause.message : String(cause) }
+  }
 }
 
 /**
@@ -793,6 +942,9 @@ export function apply(ctx: Context, config: Config): void {
         truncated: false,
         workspace: { path: root, source, options: candidates },
         entryLocation: state.entryLocation,
+        // No entry, so no project root either: the wizard still lists the
+        // conventions, with the project tier empty and said to be empty.
+        ...wizardSection(null),
       }
     }
     // A browser request carries no agent, so the attachments are the ones the
@@ -830,19 +982,48 @@ export function apply(ctx: Context, config: Config): void {
       // must not disagree about where the entry goes, or a panel that fell back
       // to its own guess would move the entry as soon as a scan succeeded.
       entryLocation: state.entryLocation,
+      // The wizard's table rides on the same document: it is derived from the
+      // same project root the scan found, so computing it anywhere else would
+      // let the two disagree about where a new file could go.
+      ...wizardSection(entry.projectRoot),
     }
   }
 
   /**
-   * Apply one write from the panel.
+   * Apply one action from the panel.
    *
-   * Only state.json is written: external rule files are never touched, which is
-   * the plugin's read-only promise. The per-agent scan cache is dropped
-   * afterwards so the next read reflects the change immediately instead of up
-   * to RESCAN_INTERVAL_MS later.
+   * A state write touches only state.json, which is the plugin's read-only
+   * promise toward rule files. The two exceptions change nothing they did not
+   * make: a preview writes nothing at all, and a create writes only new files,
+   * through src/rule-create.ts, which never opens an existing path. The
+   * per-agent scan cache is dropped afterwards so the next read reflects the
+   * change immediately instead of up to RESCAN_INTERVAL_MS later.
    */
   const applyAction = async (parsed: RulesAction, requested: string | null): Promise<Response> => {
     const state = await readState()
+    // A preview is not a write: it composes bytes and answers, leaving
+    // state.json, the caches and every rule file exactly as they were. It still
+    // travels this route because its answer is the document the panel already
+    // reconciles, and because the host half is the only half that can render a
+    // family - the browser bundle cannot import the generation module.
+    if (parsed.action === 'previewRule') {
+      const { entry } = await currentEntry(state, requested)
+      const document = await snapshot(state, requested)
+      return jsonResponse({ ...document, preview: previewRule(parsed, entry?.projectRoot ?? null) })
+    }
+    // Creating a rule file is the one write this plugin makes outside state.json,
+    // and it is deliberately not a panel write path: src/rule-create.ts decides
+    // every destination from the same tables the preview used, prechecks the whole
+    // batch and refuses as a whole before opening anything. A refusal changed
+    // nothing, so it answers from the current document without a rescan; a batch
+    // that did create files drops the caches and rescans like a state write,
+    // because a cached scan would not know about the new file at all.
+    if (parsed.action === 'createRules') {
+      const { entry } = await currentEntry(state, requested)
+      const result = await createRules(parsed.requests, { projectRoot: entry?.projectRoot ?? null })
+      if (!result.ok) return jsonResponse({ ...(await snapshot(state, requested)), refusal: result.refusal })
+      return jsonResponse({ ...(await publish(state, requested)), created: result.created })
+    }
     let updated: ManagerState
     // The location is one setting for the whole panel, not a per-source switch,
     // so it is applied ahead of the two branches that address one. Everything
@@ -867,7 +1048,18 @@ export function apply(ctx: Context, config: Config): void {
     }
     await writeState(updated)
 
-    // Drop every cached scan so the next read re-runs with the new state.
+    return jsonResponse(await publish(updated, requested))
+  }
+
+  /**
+   * Publish a change to the panel.
+   *
+   * Drops every cached scan so the next read re-runs, then rescans the panel's
+   * own workspace and answers with the document the panel renders from. Shared
+   * by the state.json writes and by a create, which changes no state but adds a
+   * file no cached scan has seen.
+   */
+  const publish = async (next: ManagerState, requested: string | null): Promise<RulesPayload> => {
     for (const agent of knownAgents) scans.delete(agent)
     knownAgents.clear()
     // Both panel-side caches hold a scan too, and both would otherwise keep
@@ -891,12 +1083,12 @@ export function apply(ctx: Context, config: Config): void {
     onDemandScan = null
     // The state this write produced is already in hand: rescanning and answering
     // with it keeps this whole request to a single read of state.json.
-    if (panelRoot !== null) lastScan = await scanOutsideAgent(panelRoot, updated)
+    if (panelRoot !== null) lastScan = await scanOutsideAgent(panelRoot, next)
     // The write keeps the panel's own workspace when the resolver did not offer
     // it back: passing bare `chosen` answered a POST that named B with the
     // *default* workspace's rules, so a switch flipped in B looked like it had
     // bounced to A.
-    return jsonResponse(await snapshot(updated, chosen ?? requested))
+    return snapshot(next, chosen ?? requested)
   }
 
   /**
