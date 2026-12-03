@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { attachedNow } from '../src/rule-layout.ts'
 import { applyOverride, demandedPaths, overrideFor, withOverride, withoutDemanded, type RuleOverride } from '../src/rule-state.ts'
-import { defaultState, type ManagerState } from '../src/state.ts'
+import { defaultState, overrideKey, type ManagerState } from '../src/state.ts'
 import type { Rule } from '../src/types.ts'
 
 /**
@@ -223,3 +223,125 @@ describe('withOverride', () => {
     expect(s.overrides['codebuddy']).toEqual({ '/p/a.mdc': 'off' })
   })
 })
+
+describe('override resolution with scoped and unknown-prefix keys', () => {
+  it('lets the scoped tier win over the bare key for the same path', () => {
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: {
+        codebuddy: { '/p/a.mdc': 'off' },
+        'project:codebuddy': { '/p/a.mdc': 'always' },
+      },
+    }
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'project')).toBe('always')
+    // The other tier owns no map, so the legacy bare entry still answers.
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'user')).toBe('off')
+  })
+
+  it('never reads an unknown scope prefix, even when it names the path', () => {
+    // A hand-edited state.json can carry any prefix; resolution only builds
+    // `user:` / `project:` addresses, so an unrecognized tier cannot shadow the
+    // bare key it sits beside.
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: {
+        codebuddy: { '/p/a.mdc': 'requested' },
+        'weird:codebuddy': { '/p/a.mdc': 'off' },
+      },
+    }
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'project')).toBe('requested')
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'user')).toBe('requested')
+  })
+})
+
+describe('applyOverride with a mismatched override tier', () => {
+  it('leaves a project rule alone when the only pin lives in the user tier', () => {
+    const base = rule({ scope: 'project', path: '/p/a.mdc' })
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: { 'user:codebuddy': { '/p/a.mdc': 'off' } },
+    }
+    // `project:codebuddy` does not exist, so the reader falls back to the bare
+    // key, which is also absent: the file's own declaration stands.
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'project')).toBeNull()
+    expect(applyOverride(base, s)).toBe(base)
+  })
+
+  it('applies the legacy bare pin to a project rule when the tier has no map of its own', () => {
+    const base = rule({ scope: 'project', path: '/p/a.mdc' })
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: { codebuddy: { '/p/a.mdc': 'off' } },
+    }
+    expect(overrideFor(s, 'codebuddy', '/p/a.mdc', 'project')).toBe('off')
+    expect(applyOverride(base, s)).toBeNull()
+  })
+
+  it('applies a pin in the tier that matches the rule scope', () => {
+    const base = rule({ scope: 'user', path: '/p/a.mdc' })
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: { 'user:codebuddy': { '/p/a.mdc': 'always' } },
+    }
+    const applied = applyOverride(base, s)
+    expect(applied?.type).toBe('always')
+    expect(applied?.enabled).toBe(true)
+  })
+})
+
+describe('overrideKey — one file, several spellings', () => {
+  it('folds separator runs and dot segments, and is stable when applied twice', () => {
+    // Windows and macOS hand the same file out under more than one spelling, and
+    // a hand-edited state file may hold whichever one its author saw.
+    for (const path of ['/p//a.mdc', '/p/./a.mdc', '/p/x/../a.mdc']) {
+      expect(overrideKey(path)).toBe('/p/a.mdc')
+      expect(overrideKey(overrideKey(path))).toBe('/p/a.mdc')
+    }
+    expect(overrideKey('/p/a.mdc')).toBe('/p/a.mdc')
+  })
+
+  it('leaves an empty key empty instead of turning it into a dot segment', () => {
+    // normalize('') is '.', and inventing a path out of nothing is worse than
+    // keeping the unusable key the file already had.
+    expect(overrideKey('')).toBe('')
+  })
+
+  it('folds case exactly where the filesystem does not distinguish it', () => {
+    const same = overrideKey('C:/Rules/A.MDC') === overrideKey('c:/rules/a.mdc')
+    // Windows treats those as one file; POSIX does not, and folding there would
+    // merge two files that really are two.
+    expect(same).toBe(process.platform === 'win32')
+  })
+
+  it('finds a pin through a different spelling of the same path', () => {
+    const s: ManagerState = { ...defaultState(), overrides: { codebuddy: { '/p/a.mdc': 'off' } } }
+    expect(overrideFor(s, 'codebuddy', '/p//a.mdc')).toBe('off')
+    expect(overrideFor(s, 'codebuddy', '/p/x/../a.mdc')).toBe('off')
+  })
+
+  it('still reads a pin a file spelled the way an older build wrote it', () => {
+    // Nothing normalized this on the way in, so the raw spelling is the only key
+    // there is — the exact-spelling lookup in pinnedIn is what finds it.
+    const legacy: ManagerState = { ...defaultState(), overrides: { codebuddy: { '/P/A.mdc': 'always' } } }
+    expect(overrideFor(legacy, 'codebuddy', '/P/A.mdc')).toBe('always')
+  })
+
+  it('stores a pin under the normalized key and drops the spelling it replaced', () => {
+    const before: ManagerState = { ...defaultState(), overrides: { codebuddy: { '/p//a.mdc': 'off' } } }
+    const after = withOverride(before, 'codebuddy', '/p/a.mdc', 'always')
+    expect(after.overrides['codebuddy']).toEqual({ '/p/a.mdc': 'always' })
+    // The state it was given is untouched: several consumers read one state.
+    expect(before.overrides['codebuddy']).toEqual({ '/p//a.mdc': 'off' })
+  })
+
+  it('clears both spellings, so a cleared pin cannot come back', () => {
+    const s: ManagerState = {
+      ...defaultState(),
+      overrides: { codebuddy: { '/p/a.mdc': 'always', '/p//a.mdc': 'off' } },
+    }
+    const cleared = withOverride(s, 'codebuddy', '/p/a.mdc', null)
+    expect(overrideFor(cleared, 'codebuddy', '/p/a.mdc')).toBeNull()
+    expect(overrideFor(cleared, 'codebuddy', '/p//a.mdc')).toBeNull()
+  })
+})
+

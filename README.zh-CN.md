@@ -286,16 +286,19 @@ Use read rule tool to fetch the rule content if needed. In this section, key is 
 - **没有 `@name` 手动触发。** 手动规则没有描述，因此从不注入。若需要同等效果，可用带 `disable-model-invocation: true` 的 DSH skill。
 - **不读 `.agents/rules.json`。** Antigravity 支持用该目录下的显式注册文件把嵌套文件纳入；本插件是平坦扫描，忽略它。仅在注册文件里登记的规则不会出现。
 - **行内 `#` 注释只在封闭取值字段上生效**（`trigger`、`type`、`alwaysApply`、`enabled`）。`description` 与 `name` 是自由文本，字面 `#` 会保留 —— 这也意味着给 `description` 追加的注释会被当成值的一部分。
+- **覆盖的键是规则文件的绝对路径**，所以工程搬家、或换台机器 clone 到别的路径之后，这些覆盖指向的路径已不存在：读起来等于没有覆盖，规则回到跟随自己的文件，要重新设一遍。同一条规则只占一个键 —— 分隔符与 `.` 段会折掉，Windows 上还会折平大小写，所以同一份文件的两种写法指向同一条覆盖；解析成**不同字符串**的别名（symlink、8.3 短名）仍是两个键。
+- **手改 `state.json` 可能几秒后才生效。** 会话内扫描结果有 5 秒缓存（`src/index.ts` 的 `RESCAN_INTERVAL_MS`）；面板自己的写入会清掉缓存，用编辑器改的则要等下一次重扫，或新开一个会话；与上一轮完全相同的注入块不会重复注入。
 
 ## 开发
 
 ```sh
 npm install
 npm run typecheck            # tsc --noEmit
-npm run test                 # vitest，全量套件（25 个 spec 文件）
+npm run test                 # vitest，全量套件（26 个 spec 文件）
 npm run test:coverage        # 同一套件，外加每文件 100% 的覆盖率门禁
 npm run test:integration      # 真实项目 + 真实规则文件
 npm run test:e2e             # 真实 DSH 会话 + 本地模型 stub，无需凭据
+npm run test:e2e:override    # 同一个 stub 驱动覆盖层；需要桌面 launcher
 npm run test:e2e:live        # 真模型；需要 DEEPSEEK_API_KEY（或 LIVE_KEY_ENV），未设置时自跳过
 npm run test:snapshot        # 录制的会话转录，逐字节比对
 npm run test:browser         # 真实无头浏览器渲染面板，逐字节比对

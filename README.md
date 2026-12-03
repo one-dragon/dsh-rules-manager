@@ -301,16 +301,19 @@ it is absent.
 - **No `@name` manual invocation.** Manual rules carry no description and are never injected. Use a DSH skill with `disable-model-invocation: true` for the same effect.
 - **`.agents/rules.json` is not read.** Antigravity can be told to include nested files through an explicit registration file in that directory; this plugin scans flat and ignores it. A rule registered only there will not appear.
 - **Inline `#` comments are honored on closed-vocabulary fields only** (`trigger`, `type`, `alwaysApply`, `enabled`). `description` and `name` are free text, so a literal `#` survives there — which also means a comment appended to a `description` is kept as part of the value.
+- **A pin is keyed by the rule file's absolute path**, so moving the project - or cloning it to another path on another machine - leaves those pins pointing at a path that no longer exists. They read as absent and the rule follows its own file again until it is pinned once more. One file still has one key: separators and `.` segments are folded, and case is folded on Windows, so two spellings of one path address the same pin. Aliases that resolve to a *different* string - a symlink, an 8.3 short name - stay two keys.
+- **A hand-edited `state.json` can take a few seconds to show up.** A running session caches its scan for five seconds (`RESCAN_INTERVAL_MS` in `src/index.ts`); the panel's own writes clear that cache, but an edit made in an editor is picked up by the next rescan, or by a new session. A block identical to the one already sent is not injected twice.
 
 ## Development
 
 ```sh
 npm install
 npm run typecheck            # tsc --noEmit
-npm run test                 # vitest, the whole suite (25 spec files)
+npm run test                 # vitest, the whole suite (26 spec files)
 npm run test:coverage        # the same suite with the per-file 100% coverage gate
 npm run test:integration      # real project, real rule files
 npm run test:e2e             # real DSH session + local model stub, no credentials
+npm run test:e2e:override    # the same stub driving the override layer; needs the desktop launcher
 npm run test:e2e:live        # real model; needs DEEPSEEK_API_KEY (or LIVE_KEY_ENV), skips without it
 npm run test:snapshot        # recorded session transcript, compared byte for byte
 npm run test:browser         # real headless browser renders the panel, compared byte for byte

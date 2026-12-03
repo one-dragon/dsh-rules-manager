@@ -39,6 +39,8 @@ Slug: `rule-state-override`
 6. **界面**：每行的开关换成四态下拉（复用 `.dshrm-select`），显示当前生效状态；有覆盖时给出「文件里是 X」与「还原」；来源关闭时置灰。frontmatter 停用的规则**可以**被覆盖成常驻（这正是覆盖层的意义），来源关闭的不行。
 7. **只读承诺**：本 spec 不新增任何写规则文件的代码路径，`scripts/delivery-check.mts` 的只读断言不变。
 8. **文档**：两份 README 的设置/面板章节补四态说明；`README.zh-CN.md:40` 的对比行保留「没有编辑器」（仍然成立），补一句「规则状态的覆盖只写 `state.json`」。新建 `GLOSSARY.md` 与 `docs/adr/0001-rule-state-overrides.md`。
+10. **覆盖键按规范化拼法存储与查找**：`src/state.ts` 导出 `overrideKey(path)`（`normalize()` 之后把分隔符折成 `/`，Windows 上折平大小写，空字符串保持空），读入 `state.json` 时用它重写键；`overrideFor` 先查规范化键、再查原样写法（兼容 0.2.0 写出的文件）；`withOverride` 写规范化键，并删除同一文件的其它等价拼法（消除时同样），免得被清掉的覆盖从另一种拼法复活。解析成不同字符串的别名（8.3 短名、symlink、subst 盘）仍是两个键，本轮不处理。
+9. **读路径只认纯对象**：`overrides` 本身与它下面的每个 tier 都必须是非数组的对象，数组即使 `typeof [] === 'object'` 也一律丢弃（`readOverrides` 与 `readDisabled` 的守卫一致）。放任数组会有两种后果：空数组被当成「本 tier 无自有覆盖」这个**已存储的决定**，从而挡掉同路径的 legacy bare 键；含合法档位的数组则按下标造出一条键为 `"0"`、永远匹配不到绝对路径的覆盖。
 
 ## Testing Decisions
 
@@ -46,6 +48,9 @@ Slug: `rule-state-override`
 - state 迁移（`tests/state.spec.ts`）：v1 文件（含 `disabled`）读成 v2 `overrides`；损坏与超限回退不变；写回只写 v2。
 - 宿主接缝（宿主侧既有套件）：注入列表与成本列表按覆盖走；`attached` 集合被正确剔除。
 - 面板（`tests/panel-ui.spec.tsx`、`tests/panel-interactions.spec.tsx`）：四态下拉渲染、发 action 的载荷、置灰条件、还原。
+- 畸形 state（`tests/state.spec.ts` 的 `hostile state.json on the v2 read path`）：非法档位值（`banana`/`true`/`null`/`{}`）、非对象与数组 tier、数组 `overrides`、非绝对路径键、未知 scope 前缀、恰好 1 MiB、5,000 条覆盖、v1 迁移含 scoped 键、空 tier 落盘往返。
+- 路径拼法（`tests/rule-state.spec.ts` 的 `overrideKey — one file, several spellings`）：折分隔符与点段且幂等、空键保持空、大小写只在 Windows 折平（`process.platform === 'win32'`）、跨拼法命中、旧拼法兼容、写入规范化并丢弃被替换的拼法、清除两种拼法；`tests/state.spec.ts` 断言读入时规范化，但仍然不校验路径是否可用。
+- 真机（`tests/e2e/override-state.mts`，`npm run test:e2e:override`）：真无头会话加本地 OpenAI 兼容 stub，逐档断言模型收到的注入块，另有一条中途改 `state.json` 后由 `--session-id` 接管、注入块随之变化的用例。
 - 覆盖率门禁是**每文件 100%**，新分支必须有测试。
 - 面板截图（`docs/panel.png`、`docs/panel-dark.png`）由 `npm run panel:shot` 重新生成；浏览器逐字节快照按仓库既有方式刷新，并在 ticket 的 `## Comments` 里记下改了哪些文件。
 

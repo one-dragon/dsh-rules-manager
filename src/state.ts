@@ -8,7 +8,7 @@
 import type { Stats } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, normalize, sep } from 'node:path'
 import { isRulesEntryLocation, type RulesEntryLocation } from './panel.ts'
 
 /**
@@ -36,7 +36,8 @@ export interface ManagerState {
    * Two levels for the same reason `sources` is keyed that way: the outer key is
    * `scopedKey(sourceKey, scope)`, so one tier's overrides are its own, and the
    * inner key is the rule file's absolute path — the only stable id a rule has
-   * (its name comes from the file and is not unique).
+   * (its name comes from the file and is not unique) — run through
+   * `overrideKey`, so one file has one key whatever spelling named it.
    */
   readonly overrides: Record<string, Record<string, RuleOverride>>
   /** Where the entry appears: settings only, sidebar only, or both. */
@@ -107,7 +108,7 @@ interface StoredState {
  * are discarded rather than trusted, because each path becomes a lookup key.
  */
 function readDisabled(raw: unknown): Record<string, readonly string[]> {
-  if (typeof raw !== 'object' || raw === null) return {}
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
   const out: Record<string, readonly string[]> = {}
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!Array.isArray(value)) continue
@@ -123,15 +124,22 @@ function readDisabled(raw: unknown): Record<string, readonly string[]> {
  * a scoped key is meaningful — it says "this tier has no overrides of its own"
  * and stops the read from falling back to the legacy bare key. `overrideFor` in
  * `rule-state.ts` is what gives that empty map its meaning.
+ *
+ * A tier has to be a plain object. An array is not one even though
+ * `typeof [] === 'object'`, and letting one through would be two bugs in one:
+ * an empty array would stand in for the stored decision that `{}` is, and an
+ * array holding a legal state would fabricate an override at the index "0".
  */
 function readOverrides(raw: unknown): Record<string, Record<string, RuleOverride>> {
-  if (typeof raw !== 'object' || raw === null) return {}
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
   const out: Record<string, Record<string, RuleOverride>> = {}
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value !== 'object' || value === null) continue
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
     const tier: Record<string, RuleOverride> = {}
     for (const [path, override] of Object.entries(value as Record<string, unknown>)) {
-      if (isRuleOverride(override)) tier[path] = override
+      // Re-keyed on the way in: a file a user hand-edited may spell a path the
+      // way its own filesystem hands it out, and the lookup has to agree.
+      if (isRuleOverride(override)) tier[overrideKey(path)] = override
     }
     out[key] = tier
   }
@@ -158,8 +166,11 @@ export async function readState(): Promise<ManagerState> {
     for (const [key, paths] of Object.entries(readDisabled(candidate.disabled))) {
       const tier = overrides[key] ?? {}
       for (const path of paths) {
-        // Explicit v2 wins: the legacy list is only the starting point.
-        if (tier[path] === undefined) tier[path] = 'off'
+        // Explicit v2 wins: the legacy list is only the starting point. Both
+        // spellings are consulted, because a file written by an older build
+        // recorded whichever one its scan produced that day.
+        const target = overrideKey(path)
+        if (tier[target] === undefined && tier[path] === undefined) tier[target] = 'off'
       }
       overrides[key] = tier
     }
@@ -231,6 +242,37 @@ export type Scope = 'user' | 'project'
  */
 export function scopedKey(key: string, scope?: Scope): string {
   return scope === undefined ? key : `${scope}:${key}`
+}
+
+/**
+ * The key one rule file's override is stored and looked up under.
+ *
+ * A path is not one string. Windows hands the same file out with a long or an
+ * 8.3 short name, a drive letter in either case, and separators in either
+ * direction; macOS reaches one file through more than one spelling too. A pin is
+ * a decision about a file, so the key folds the differences the filesystem
+ * itself does not distinguish: separator runs, `.` and `..` segments, and — on
+ * Windows, where case is not meaningful — letter case.
+ *
+ * Without this, a state file written through one spelling silently stopped
+ * matching a scan that spelled the path another way: the pin was in the file,
+ * the panel showed the control, and the rule quietly kept following the file.
+ * That is the failure mode worth the function.
+ *
+ * Separators fold to `/` on every platform, so a key reads the same whichever way
+ * the path arrived — and a POSIX-looking path in a test keeps its meaning on
+ * Windows. Case is kept on POSIX: it is meaningful there, and two files really
+ * can differ by it. Aliases that resolve to a different string rather than a
+ * different spelling — a symlink, an 8.3 short name, a `subst` drive — are still
+ * two keys; the scan resolves the project directory once, so the plugin's own
+ * rows carry that one spelling.
+ */
+export function overrideKey(path: string): string {
+  // `normalize('')` is '.', which would invent a path out of an empty key. An
+  // empty key stays empty — and stays as unusable as the reader left it.
+  if (path === '') return ''
+  const folded = normalize(path).replaceAll(sep, '/')
+  return process.platform === 'win32' ? folded.toLowerCase() : folded
 }
 
 /**

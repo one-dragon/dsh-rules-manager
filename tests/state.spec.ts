@@ -6,6 +6,7 @@ import {
   defaultState, isSourceEnabled, readState, scopedKey,
   setStateDir, STATE_MAX_BYTES, statePath, writeState, type ManagerState,
 } from '../src/state.ts'
+import { overrideFor, withOverride } from '../src/rule-state.ts'
 
 let home: string
 let previous: string | undefined
@@ -336,6 +337,218 @@ describe('the state location itself', () => {
     const error = await writeState(defaultState()).then(() => null, (reason: unknown) => reason as NodeJS.ErrnoException)
     expect(error?.code).toBe('ERR_INVALID_ARG_VALUE')
     expect(String(error?.message)).toContain('null bytes')
+  })
+})
+
+describe('hostile state.json on the v2 read path', () => {
+  // Raw text goes straight onto disk: these cases are about what a hand-edited
+  // or stray file does to the reader, so going through writeState (which always
+  // emits a well-formed v2 document) would defeat the point.
+  const writeRawState = async (body: unknown): Promise<void> => {
+    await writeFile(statePath(), JSON.stringify(body), 'utf8')
+  }
+  const v2Document = (overrides: unknown): Record<string, unknown> => ({
+    version: 2, sources: {}, entryLocation: 'both', budgets: {}, overrides,
+  })
+
+  it('drops an override that is not one of the three states, keeping its legal neighbours', async () => {
+    await writeRawState(v2Document({
+      'project:codebuddy': {
+        '/p/keep.mdc': 'off',
+        '/p/banana.mdc': 'banana',
+        '/p/true.mdc': true,
+        '/p/null.mdc': null,
+        '/p/object.mdc': {},
+        '/p/array.mdc': [1],
+      },
+    }))
+    // One unusable value is dropped on its own: the legal pin beside it still
+    // reads, so a single corrupted entry cannot take a whole tier with it.
+    expect((await readState()).overrides['project:codebuddy']).toEqual({ '/p/keep.mdc': 'off' })
+  })
+
+  it('drops a tier that is not an object and keeps a genuinely empty one', async () => {
+    await writeRawState(v2Document({
+      keep: { '/p/a.mdc': 'off' },
+      empty: {},
+      str: 'not-a-tier',
+      nul: null,
+      num: 7,
+      bool: false,
+    }))
+    // A key is not a tier just because it exists: a string, null, number or
+    // boolean under it is unusable and is dropped, while `{}` is a stored
+    // decision ("this tier has no overrides of its own").
+    expect((await readState()).overrides).toEqual({ keep: { '/p/a.mdc': 'off' }, empty: {} })
+  })
+
+  it('drops a tier that is an array, like any other non-object', async () => {
+    // `typeof [] === 'object'`, so the guard has to say "plain object" out loud.
+    // Kept out, an empty array cannot stand in for the stored decision that `{}`
+    // is, and an array holding a legal state cannot fabricate an override at the
+    // index "0" — a key no rule file path will ever match.
+    await writeRawState(v2Document({
+      arr: [],
+      strings: ['off'],
+      mixed: ['always', 1, null],
+    }))
+    const state = await readState()
+    expect('arr' in state.overrides).toBe(false)
+    expect('strings' in state.overrides).toBe(false)
+    expect('mixed' in state.overrides).toBe(false)
+  })
+
+  it('does not let an array-valued scoped tier shadow the legacy bare key', async () => {
+    // The two files below differ only in the malformed value and must resolve
+    // the same way: neither shape is a tier, so the bare `off` answers in both.
+    // Before the guard rejected arrays, the first file decided on its own and
+    // silenced the bare key, so one corruption meant two different things.
+    await writeRawState(v2Document({
+      codebuddy: { '/p/a.mdc': 'off' },
+      'project:codebuddy': [],
+    }))
+    const arrayTier = await readState()
+    expect('project:codebuddy' in arrayTier.overrides).toBe(false)
+    expect(overrideFor(arrayTier, 'codebuddy', '/p/a.mdc', 'project')).toBe('off')
+
+    await writeRawState(v2Document({
+      codebuddy: { '/p/a.mdc': 'off' },
+      'project:codebuddy': 'not-a-tier',
+    }))
+    const stringTier = await readState()
+    expect('project:codebuddy' in stringTier.overrides).toBe(false)
+    expect(overrideFor(stringTier, 'codebuddy', '/p/a.mdc', 'project')).toBe('off')
+  })
+
+  it('drops a non-object overrides value, arrays included', async () => {
+    const unusable: unknown[] = ['nope', 42, true, null, [], [{ codebuddy: { '/p/a.mdc': 'off' } }]]
+    for (const raw of unusable) {
+      await writeRawState(v2Document(raw))
+      expect((await readState()).overrides, 'overrides=' + JSON.stringify(raw)).toEqual({})
+    }
+  })
+
+  it('canonicalizes a path key through overrideKey while still not validating it', async () => {
+    // A key becomes the rule-file id the override is looked up by, and the read
+    // does two different things with it. The spelling is folded, so a hand-edited
+    // `./relative.mdc` addresses the file `relative.mdc` names, and a doubled
+    // separator or a `.` segment does not split one file into two keys. The
+    // *usability* of the key is still not judged: an empty or numeric-looking one
+    // survives, because a key the scan can never produce is inert, not dangerous.
+    await writeRawState(v2Document({
+      codebuddy: {
+        './relative.mdc': 'off',
+        '': 'always',
+        '0': 'requested',
+        'nested//dir/./x.mdc': 'off',
+      },
+    }))
+    expect((await readState()).overrides['codebuddy']).toEqual({
+      'relative.mdc': 'off',
+      '': 'always',
+      '0': 'requested',
+      'nested/dir/x.mdc': 'off',
+    })
+  })
+
+  it('lets the last of two spellings win when one tier holds both', async () => {
+    // Two spellings of one path become one key on the way in, so the second one
+    // overwrites the first. Nothing is merged here: the file stated two
+    // decisions for one file, and one of them has to win.
+    await writeRawState(v2Document({
+      codebuddy: { './a.mdc': 'off', 'a.mdc': 'always' },
+    }))
+    expect((await readState()).overrides['codebuddy']).toEqual({ 'a.mdc': 'always' })
+  })
+
+  it('reads a scoped tier as its own and preserves an unknown scope prefix unread', async () => {
+    await writeRawState(v2Document({
+      codebuddy: { '/p/a.mdc': 'off' },
+      'project:codebuddy': { '/p/a.mdc': 'always' },
+      'weird:codebuddy': { '/p/a.mdc': 'requested' },
+    }))
+    const state = await readState()
+    // All three keys survive the read, the unknown prefix included; resolution
+    // only ever builds `user:`/`project:` addresses, so the weird tier is inert
+    // and the project tier wins over the bare one for a project rule.
+    expect(state.overrides['weird:codebuddy']).toEqual({ '/p/a.mdc': 'requested' })
+    expect(overrideFor(state, 'codebuddy', '/p/a.mdc', 'project')).toBe('always')
+    // A tier with no map of its own still follows the bare key.
+    expect(overrideFor(state, 'codebuddy', '/p/a.mdc', 'user')).toBe('off')
+  })
+
+  it('migrates every v1 disabled entry, bare and scoped, without touching the filesystem', async () => {
+    await writeFile(statePath(), JSON.stringify({
+      version: 1,
+      sources: { codebuddy: false },
+      disabled: {
+        codebuddy: ['/does/not/exist/ghost.mdc'],
+        'project:codebuddy': ['/p/project.mdc'],
+      },
+      entryLocation: 'both',
+      budgets: {},
+    }), 'utf8')
+    const state = await readState()
+    expect(state.version).toBe(2)
+    // The ghost path has no file behind it in this temp directory; migration is
+    // a rename of the v1 list, so existence on disk is never consulted.
+    expect(state.overrides['codebuddy']).toEqual({ '/does/not/exist/ghost.mdc': 'off' })
+    expect(state.overrides['project:codebuddy']).toEqual({ '/p/project.mdc': 'off' })
+  })
+
+  it('still reads a state.json of exactly the 1 MiB ceiling that carries overrides', async () => {
+    const head = '{"version":2,"sources":{},"entryLocation":"settings","budgets":{},"overrides":{"codebuddy":{"/p/a.mdc":"off"}},"pad":"'
+    const tail = '"}'
+    const exact = head + 'a'.repeat(STATE_MAX_BYTES - head.length - tail.length) + tail
+    expect(Buffer.byteLength(exact, 'utf8')).toBe(STATE_MAX_BYTES)
+    await writeFile(statePath(), exact, 'utf8')
+    const state = await readState()
+    expect(state.entryLocation).toBe('settings')
+    expect(state.overrides['codebuddy']).toEqual({ '/p/a.mdc': 'off' })
+  })
+
+  it('reads a tier holding 5,000 overrides without dropping any', async () => {
+    const tier: Record<string, string> = {}
+    for (let i = 0; i < 5_000; i += 1) {
+      tier[`/p/rule-${i}.mdc`] = i % 3 === 0 ? 'always' : i % 3 === 1 ? 'requested' : 'off'
+    }
+    const body = v2Document({ 'project:codebuddy': tier })
+    expect(Buffer.byteLength(JSON.stringify(body), 'utf8')).toBeLessThan(STATE_MAX_BYTES)
+    await writeRawState(body)
+    const read = (await readState()).overrides['project:codebuddy'] ?? {}
+    expect(Object.keys(read).length).toBe(5_000)
+    // Spot-check both ends: a reader that silently truncated would fail here.
+    expect(read['/p/rule-0.mdc']).toBe('always')
+    expect(read['/p/rule-4999.mdc']).toBe('requested')
+  })
+
+  it('round-trips several tiers including an empty one, and keeps an emptied tier on disk', async () => {
+    const state: ManagerState = {
+      version: 2,
+      sources: { codebuddy: false },
+      overrides: {
+        codebuddy: { '/p/a.mdc': 'off' },
+        'project:codebuddy': {},
+        'user:codebuddy': { '/p/b.mdc': 'always' },
+      },
+      entryLocation: 'both',
+      budgets: { perRuleMax: 4000 },
+    }
+    await writeState(state)
+    const back = await readState()
+    // The empty tier is part of the comparison, not an omission: it must come
+    // back as a stored key so overrideFor keeps treating it as a decision.
+    expect(back.overrides).toEqual(state.overrides)
+    expect('project:codebuddy' in back.overrides).toBe(true)
+
+    // Clear the only override of a tier: withOverride keeps the empty map, and
+    // the round trip must not quietly prune it away.
+    const cleared = withOverride(back, 'codebuddy', '/p/a.mdc', null)
+    expect(cleared.overrides['codebuddy']).toEqual({})
+    await writeState(cleared)
+    const again = await readState()
+    expect('codebuddy' in again.overrides).toBe(true)
+    expect(again.overrides['codebuddy']).toEqual({})
   })
 })
 

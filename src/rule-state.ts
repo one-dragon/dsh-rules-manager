@@ -8,10 +8,19 @@
  * in the injected text and still billed, or shown, as on demand.
  */
 import type { ManagerState, RuleOverride, Scope } from './state.ts'
-import { scopedKey } from './state.ts'
+import { overrideKey, scopedKey } from './state.ts'
 import type { Rule } from './types.ts'
 
 export type { RuleOverride } from './state.ts'
+
+/**
+ * One tier's answer for one file, in both spellings: the normalized key this
+ * build writes, then the exact path a file written by an earlier build holds.
+ */
+function pinnedIn(tier: Record<string, RuleOverride> | undefined, path: string): RuleOverride | null {
+  if (tier === undefined) return null
+  return tier[overrideKey(path)] ?? tier[path] ?? null
+}
 
 /**
  * The override in force for one rule, or null when the file decides.
@@ -20,6 +29,10 @@ export type { RuleOverride } from './state.ts'
  * exists decides on its own, so one tier's overrides are its own and an empty
  * scoped map is not silently backfilled from the bare key. Only a tier with no
  * map of its own falls back to the key every pre-scoping state file holds.
+ *
+ * The path is matched through `overrideKey` first and by its exact spelling
+ * second, so a state file written by an earlier build — or by hand — still
+ * decides, whatever spelling of the same file it recorded.
  */
 export function overrideFor(
   state: ManagerState,
@@ -29,9 +42,9 @@ export function overrideFor(
 ): RuleOverride | null {
   if (scope !== undefined) {
     const tier = state.overrides[scopedKey(key, scope)]
-    if (tier !== undefined) return tier[path] ?? null
+    if (tier !== undefined) return pinnedIn(tier, path)
   }
-  return state.overrides[key]?.[path] ?? null
+  return pinnedIn(state.overrides[key], path)
 }
 
 /**
@@ -78,8 +91,16 @@ export function withOverride(
 ): ManagerState {
   const storeKey = scopedKey(key, scope)
   const tier: Record<string, RuleOverride> = { ...(state.overrides[storeKey] ?? {}) }
-  if (value === null) delete tier[path]
-  else tier[path] = value
+  const target = overrideKey(path)
+  // One file, one entry: any other spelling of the same path is the same pin, so
+  // it goes with the write. On a set that keeps an older spelling from shadowing
+  // the new value; on a clear it is what stops a cleared pin from coming back
+  // through the spelling the user never saw.
+  for (const existing of Object.keys(tier)) {
+    if (existing !== target && overrideKey(existing) === target) delete tier[existing]
+  }
+  if (value === null) delete tier[target]
+  else tier[target] = value
   return { ...state, overrides: { ...state.overrides, [storeKey]: tier } }
 }
 

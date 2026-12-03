@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/index.ts'
 import { Config, type Config as RulesManagerConfig } from '../src/config.ts'
 import { ENTRY_ROUTE, RULES_ROUTE } from '../src/panel.ts'
-import { defaultState, setStateDir, statePath, writeState } from '../src/state.ts'
+import { overrideKey, defaultState, setStateDir, statePath, writeState } from '../src/state.ts'
 
 /**
  * Entry-point tests: `apply` is the only code the host calls directly, so its
@@ -426,12 +426,13 @@ describe('apply — the host route that feeds the browser panel', () => {
 
     await post(conn.routes[0]!, { action: 'setRule', key: 'codebuddy', path: target, enabled: false })
     let saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
-    expect(saved.overrides['codebuddy']?.[target]).toBe('off')
+    // The key is the normalized path: one file has one entry, however spelled.
+    expect(saved.overrides['codebuddy']?.[overrideKey(target)]).toBe('off')
 
     // Re-enabling clears the override rather than pinning a second value.
     await post(conn.routes[0]!, { action: 'setRule', key: 'codebuddy', path: target, enabled: true })
     saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
-    expect(saved.overrides['codebuddy']?.[target]).toBeUndefined()
+    expect(saved.overrides['codebuddy']?.[overrideKey(target)]).toBeUndefined()
   })
 
   it('serializes two concurrent writes so neither loses the other', async () => {
@@ -497,8 +498,8 @@ describe('apply — the host route that feeds the browser panel', () => {
       await post(conn.routes[0]!, { action: 'setRule', key: 'agents', path: userRule, enabled: false, scope: 'user' })
 
       const saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
-      expect(saved.overrides['project:agents']).toEqual({ [projectRule]: 'off' })
-      expect(saved.overrides['user:agents']).toEqual({ [userRule]: 'off' })
+      expect(saved.overrides['project:agents']).toEqual({ [overrideKey(projectRule)]: 'off' })
+      expect(saved.overrides['user:agents']).toEqual({ [overrideKey(userRule)]: 'off' })
 
       const body = await (await (conn.routes[0]!['fetch'] as () => Promise<Response>)()).json() as {
         rules: Array<Record<string, unknown>>
@@ -1575,6 +1576,6 @@ describe('apply — a touched file makes a file-scoped rule resident', () => {
     expect(after).toContain('FM PINNED BODY')
 
     const saved = JSON.parse(await readFile(statePath(), 'utf8')) as { overrides: Record<string, Record<string, string>> }
-    expect(saved.overrides['codebuddy']?.[file]).toBe('always')
+    expect(saved.overrides['codebuddy']?.[overrideKey(file)]).toBe('always')
   })
 })
