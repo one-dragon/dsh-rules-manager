@@ -249,6 +249,7 @@ interface ReportMeta {
   ua?: string; requires?: string[]; specId?: string; injected?: string[]
   registered?: string[]; secondRender?: string; disposer?: string; entryLocation?: string; etaValue?: string
   wizardPath?: string; wizardCreate?: string
+  wizardScopeUser?: string; wizardScopeProject?: string
 }
 interface Reported { snapshots?: string[]; posts?: ReportedPost[]; errors?: string[]; meta?: ReportMeta }
 
@@ -579,6 +580,9 @@ async function main(): Promise<void> {
     check('every row in the batch carries a state control of its own',
       (wizard.match(/dshrm-wizard-candidate-state/g) ?? []).length === 2,
       String((wizard.match(/dshrm-wizard-candidate-state/g) ?? []).length))
+    check('the door opens the wizard on the tier the reader is on',
+      String(meta.wizardScopeUser) === 'user' && String(meta.wizardScopeProject) === 'project',
+      `${String(meta.wizardScopeUser)}/${String(meta.wizardScopeProject)}`)
     // The switch is the first write on this page; the location control adds two
     // more afterwards, and the wizard's preview one at the very end. Grouping by
     // action keeps the assertions about position out of it.

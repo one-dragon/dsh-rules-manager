@@ -36,8 +36,21 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Optional: the browser-transport service, absent in non-web compositions. */
     readonly connection?: {
+      /**
+       * Structural stand-in for the host's `ConnectionFetchRoute`. `requestBody`
+       * is required there, and a registration that omits it is read as
+       * `'streaming'`, which makes the carrier build a GET `Request` with a
+       * stream body and answer a bare 400 - measured on the shipped web profile
+       * 2026-12-04. Declared with the field required so a missing one fails
+       * `tsc` instead of failing in the browser.
+       */
       readonly fetch?: {
-        register(route: unknown): () => Promise<void> | void;
+        register(route: {
+          path: string;
+          methods: readonly string[];
+          requestBody: 'buffered' | 'streaming';
+          fetch: (request?: Request) => Promise<Response>;
+        }): () => Promise<void> | void;
       };
     };
     workingDirectory: {

@@ -336,6 +336,16 @@ describe('remoteRevealOpener: the host file-manager API', () => {
     expect(remoteRevealOpener({ get: (name: string) => (name === 'remote' ? { session: {} } : undefined) })).toBeNull()
   })
 
+  it('keeps to null when reading a service off the context throws', () => {
+    // A live cordis context throws on a read of a service this plugin did not
+    // inject; it does not answer undefined. Measured on the shipped web profile
+    // 2026-12-04, where that throw escaped the probe during render and took the
+    // whole panel down with it - the user saw a blank page.
+    const uninjected = (): never => { throw new Error('cannot get property "remote" without inject') }
+    expect(remoteRevealOpener({ get: uninjected })).toBeNull()
+    expect(remoteRevealOpener(new Proxy({}, { get: uninjected }))).toBeNull()
+  })
+
   it('asks the session service to reveal the directory', async () => {
     const opener = vi.fn(async (): Promise<unknown> => ({ opened: true }))
     const reveal = remoteRevealOpener({ remote: { session: { openWorkspacePath: opener } } })
@@ -748,6 +758,51 @@ describe('the panel entry point', () => {
     const reopened = renderComponent(RulesPanel, view.props).element
     fireClick(find(reopened, byClass('dshrm-newrule'))!)
     expect(wizard(renderComponent(RulesPanel, view.props).element)).toBeDefined()
+  })
+
+  it('opens the wizard on a context whose service reads throw', () => {
+    // The panel hands its own context down, and the wizard probes it during
+    // render. With the probe unwrapped a throwing context unmounted the panel
+    // instead of falling back to the copy buttons (2026-12-04, shipped web
+    // profile, reported as "clicking New turns the whole panel blank").
+    const uninjected = (): never => { throw new Error('cannot get property "remote" without inject') }
+    const view = renderPanel({
+      onPreview: NOOP, onCreate: NOOP, writeSources: sources, writeTargets: targets, projectRoot: PROJECT,
+      ctx: { get: uninjected } as never,
+    })
+    fireClick(find(view.element, byClass('dshrm-newrule'))!)
+    const opened = renderComponent(RulesPanel, view.props).element
+    expect(find(opened, (element) => element.type === NewRuleWizard)).toBeDefined()
+    expect(find(opened, (element) => element.type === 'button' && element.props['children'] === t('wizard.close')))
+      .toBeDefined()
+  })
+
+  it('keeps the door on the scope row instead of the title line', () => {
+    // The door used to sit beside the refresh on the title line, where it was
+    // reported as hard to find (2026-12-04). It now shares a row with the tier
+    // tabs, because the form writes into exactly one tier.
+    const view = renderPanel({ onPreview: NOOP, onCreate: NOOP, writeSources: sources, writeTargets: targets, projectRoot: PROJECT })
+    const tools_ = find(view.element, byClass('dshrm-head-tools'))!
+    expect(find(tools_, byClass('dshrm-newrule'))).toBeUndefined()
+    const row = find(view.element, byClass('dshrm-tabline'))!
+    expect(find(row, byClass('dshrm-newrule'))).toBeDefined()
+  })
+
+  it('opens the wizard on the tier the reader is looking at', () => {
+    // Reading the project rules and pressing New must not open a global form:
+    // the panel hands its own scope tab down as the wizard's first state.
+    const view = renderPanel({ onPreview: NOOP, onCreate: NOOP, writeSources: sources, writeTargets: targets, projectRoot: PROJECT })
+    fireClick(find(view.element, (element) => element.type === 'button' && element.props['children'] === t('scope.user'))!)
+    const onUser = renderComponent(RulesPanel, view.props).element
+    fireClick(find(onUser, byClass('dshrm-newrule'))!)
+    const wizard = find(renderComponent(RulesPanel, view.props).element, (element) => element.type === NewRuleWizard)!
+    // Rendered through real React, so the select's own state is what a reader
+    // would see: the panel's tab arrived as the wizard's first state.
+    const html = markup(wizard as never)
+    const after = html.slice(html.indexOf(t('wizard.scope')))
+    const control = after.slice(after.indexOf('<select'), after.indexOf('</select>'))
+    expect(control).toContain('value="user"')
+    expect(control).toContain('selected')
   })
 
   it('offers no entry point to a caller that cannot preview', () => {

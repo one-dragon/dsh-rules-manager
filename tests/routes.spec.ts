@@ -130,6 +130,20 @@ describe('apply — host route branches the entry suite leaves uncovered', () =>
     expect(panel.entryLocation).toBe('both')
   })
 
+  it('declares a body mode on every route it registers', async () => {
+    // The carrier picks its body handling from this field and reads a missing
+    // one as 'streaming', after which it builds a GET Request with a stream
+    // body: the constructor throws and the route answers a bare 400. Measured
+    // on the shipped web profile 2026-12-04, where the entry route had omitted
+    // it while the catalog route declared it, so the panel's own startup probe
+    // failed on exactly one of the two routes.
+    const { routes } = routeContext()
+    expect(routes.length).toBeGreaterThan(0)
+    for (const route of routes) {
+      expect(['buffered', 'streaming'], String(route['path'])).toContain(route['requestBody'])
+    }
+  })
+
   it('moves the entry location and remembers it across a restart', async () => {
     const { fetch } = routeContext()
     const moved = await (await fetch(panelPost(JSON.stringify({ action: 'setEntry', location: 'sidebar' })))).json() as { entryLocation: string }

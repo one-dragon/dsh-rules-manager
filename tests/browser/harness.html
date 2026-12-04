@@ -74,7 +74,7 @@ window.__ModuleLoader__ = {
     snapshots: [],
     posts: [],
     errors: [],
-    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "", etaValue: "", wizardPath: "", wizardCreate: "" }
+    meta: { ua: navigator.userAgent, requires: [], specId: "", injected: [], registered: [], secondRender: "", disposer: "", entryLocation: "", etaValue: "", wizardPath: "", wizardCreate: "", wizardScopeUser: "", wizardScopeProject: "" }
   }
 
   function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms) }) }
@@ -244,12 +244,49 @@ window.__ModuleLoader__ = {
     // 再勾一个别的约定进批次，然后把渲染结果记下来。预览字节由 lane 里真正的
     // previewRule 算出（见 panel.browser.mts 的 HTTP 服务器），所以这张快照守的是
     // 「客户端把宿主给的字节原样画出来」，不只是「有一段 HTML」。
-    var newRule = document.querySelector("button.dshrm-newrule")
-    if (newRule === null) throw new Error("the New rule button was not rendered")
-    newRule.click()
-    await waitFor("the wizard section", 10000, function () {
-      return document.querySelector(".dshrm-wizard") !== null
-    })
+    // 门现在和作用域页签同一行（2026-12-04 搬过来的），而且开在屏幕上那一层。
+    // 先从用户层读一次、关掉，再从项目层走下面的既有流程：两层各读一次，才证明门
+    // 是跟着页签走的，而不只是「有个按钮能开」。
+    function scopeTabOf(label) {
+      var tabs = document.querySelectorAll(".dshrm-tabs.dshrm-tabs-seg button.dshrm-tab")
+      for (var index = 0; index < tabs.length; index += 1) {
+        if (tabs[index].textContent === label) return tabs[index]
+      }
+      return null
+    }
+    async function pickScope(label) {
+      var tab = scopeTabOf(label)
+      if (tab === null) throw new Error("the " + label + " scope tab was not rendered")
+      tab.click()
+      await waitFor("the " + label + " scope tab to be pressed", 10000, function () {
+        var now = scopeTabOf(label)
+        return now !== null && now.getAttribute("aria-selected") === "true"
+      })
+    }
+    async function toggleDoor() {
+      var door = document.querySelector("button.dshrm-newrule")
+      if (door === null) throw new Error("the New rule button was not rendered")
+      door.click()
+    }
+    function wizardSection() {
+      return document.querySelector(".dshrm-wizard")
+    }
+    function scopeOfWizard() {
+      var select = wizardInput(text("wizard.scope"))
+      return select === null ? "" : select.value
+    }
+
+    await pickScope(text("scope.user"))
+    await toggleDoor()
+    await waitFor("the wizard section", 10000, function () { return wizardSection() !== null })
+    report.meta.wizardScopeUser = scopeOfWizard()
+    await toggleDoor()
+    await waitFor("the wizard to close again", 10000, function () { return wizardSection() === null })
+
+    await pickScope(text("scope.project"))
+    await toggleDoor()
+    await waitFor("the wizard section", 10000, function () { return wizardSection() !== null })
+    report.meta.wizardScopeProject = scopeOfWizard()
 
     function wizardInput(label) {
       var fields = document.querySelectorAll(".dshrm-wizard-field")

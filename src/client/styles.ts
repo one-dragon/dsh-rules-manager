@@ -151,6 +151,9 @@ export const PANEL_CSS = `
    the container is a real border rather than the weakest alias at half a pixel:
    at 0.5px/18% the outline simply did not read on either theme. */
 .dshrm-tabgroup{display:flex;flex-direction:column;gap:4px}
+/* The scope row carries the wizard's door beside its tabs, so the two share a
+   line instead of stacking inside the column. */
+.dshrm-tabline{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
 .dshrm-tabs{display:flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08))}
 .dshrm-tab{flex:1 1 0;min-width:0;padding:6px 8px;font-size:13px;line-height:18px;cursor:pointer;background:transparent;border:0;border-radius:var(--dsw-radius-xs,4px);color:var(--dsw-alias-label-secondary,#b9b9b9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s ease,color .15s ease}
 .dshrm-tab:hover{color:var(--dsw-alias-label-primary,inherit)}

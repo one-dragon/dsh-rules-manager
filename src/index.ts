@@ -819,6 +819,12 @@ export function apply(ctx: Context, config: Config): void {
     owner.effect(() => fetch.register({
       path: ENTRY_ROUTE,
       methods: ['GET'],
+      // Required, and load-bearing: the carrier picks its body handling from
+      // this field and reads a missing one as streaming, after which it builds
+      // a GET Request with a stream body - which throws, and the route answers
+      // a bare 400. Measured on the shipped web profile 2026-12-04: this route
+      // 400'd for the panel while the catalog route, which declares it, did not.
+      requestBody: 'buffered',
       fetch: async (): Promise<Response> => jsonResponse({ entryLocation: (await readState()).entryLocation }),
     }))
   }

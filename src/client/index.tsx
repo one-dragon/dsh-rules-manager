@@ -406,22 +406,37 @@ interface SessionPathOpener {
  * Probed at call time and not declared through `inject`: a host built before this
  * API, or one without the gateway at all, must still load the panel. The whole
  * feature degrades to the copy button rather than failing the plugin.
+ *
+ * The probe is guarded as well as the call. Cordis refuses a property read for a
+ * service the plugin never injected - it throws "cannot get property \"remote\"
+ * without inject" - and it throws it during render, which on the shipped web
+ * profile (reproduced 2026-12-04) took the whole panel down instead of one
+ * button. `get` is the sanctioned probe, the same one the locale read uses and
+ * it answers for any registered service; the property read stays as a fallback
+ * for a host whose context exposes services only that way.
  */
 export function remoteRevealOpener(ctx: unknown): RevealPath | null {
-  const source = ctx as { remote?: unknown; get?: (name: string) => unknown } | null | undefined
-  const remote = (source?.remote ?? source?.get?.('remote')) as { session?: SessionPathOpener } | undefined
-  const session = remote?.session
-  const opener = session?.openWorkspacePath
-  if (session === undefined || typeof opener !== 'function') return null
-  return async (path: string): Promise<boolean> => {
-    try {
-      const answer = await opener.call(session, { path, action: 'reveal' })
-      if (typeof answer !== 'object' || answer === null) return false
-      const result = answer as { ok?: unknown; opened?: unknown }
-      return result.ok === true || result.opened === true
-    } catch {
-      return false
+  try {
+    const source = ctx as { remote?: unknown; get?: (name: string) => unknown } | null | undefined
+    const remote = (source?.get?.('remote') ?? source?.remote) as { session?: SessionPathOpener } | undefined
+    const session = remote?.session
+    const opener = session?.openWorkspacePath
+    if (session === undefined || typeof opener !== 'function') return null
+    return async (path: string): Promise<boolean> => {
+      try {
+        const answer = await opener.call(session, { path, action: 'reveal' })
+        if (typeof answer !== 'object' || answer === null) return false
+        const result = answer as { ok?: unknown; opened?: unknown }
+        return result.ok === true || result.opened === true
+      } catch {
+        return false
+      }
     }
+  } catch {
+    // Reading a service the plugin never injected throws instead of answering
+    // undefined, and it throws during render: without this arm the panel
+    // unmounts (2026-12-04, shipped web profile).
+    return null
   }
 }
 
@@ -650,6 +665,11 @@ export interface NewRuleWizardProps {
   readonly copy?: CopyText
   /** The reveal seam; omitted, it is probed from {@link NewRuleWizardProps.ctx}. */
   readonly reveal?: RevealPath | null
+  /**
+   * The tier to open on. The panel passes the scope tab on screen, so pressing
+   * the door while looking at the global rules does not open a project form.
+   */
+  readonly initialScope?: WizardScope
 }
 
 /**
@@ -682,7 +702,7 @@ export function NewRuleWizard(props: NewRuleWizardProps) {
     sources.some((source) => source.key === WIZARD_DEFAULT_SOURCE)
       ? WIZARD_DEFAULT_SOURCE
       : (sources[0]?.key ?? ''))
-  const [scope, setScope] = useState<WizardScope>(WIZARD_DEFAULT_SCOPE)
+  const [scope, setScope] = useState<WizardScope>(props.initialScope ?? WIZARD_DEFAULT_SCOPE)
   const [draft, setDraft] = useState<RuleDraft>({ name: '', description: '', body: '', state: 'always' })
   const [note, setNote] = useState<string | null>(null)
   // The other conventions to create for, on top of the one being composed. The
@@ -1110,6 +1130,7 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
         sources={writeSources ?? []}
         targets={writeTargets ?? []}
         projectRoot={projectRoot ?? null}
+        initialScope={scope === 'user' ? 'user' : 'project'}
         preview={preview ?? null}
         previewing={previewing ?? false}
         onPreview={onPreview}
@@ -1154,16 +1175,6 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
               <span className="dshrm-refresh-ico" aria-hidden="true">⟳</span>
               {refreshing ? t('refreshing') : t('refresh')}
             </button>
-            {/* The wizard's door sits beside the refresh: both act on the panel
-                as a whole. It is the same null check the wizard itself uses, so
-                the door and the room cannot disagree. */}
-            {wizard === null
-              ? null
-              : (
-                <button type="button" className="dshrm-btn dshrm-newrule" aria-expanded={wizardOpen} onClick={() => setWizardOpen((open) => !open)}>
-                  {wizardOpen ? t('wizard.close') : t('wizard.open')}
-                </button>
-              )}
           </div>
         </div>
         <p className="dshrm-sub">{t('subtitle')}</p>
@@ -1250,21 +1261,35 @@ export function RulesPanel({ ctx, t, rules, sources, workspace, scannedAt = 0, s
           they were easy to confuse. Each group now shows its own label. */}
       <div className="dshrm-tabgroup">
         <span className="dshrm-field-l" aria-hidden="true">{t('tablist.scope')}</span>
-        <div className="dshrm-tabs dshrm-tabs-seg" role="tablist" aria-label={t('tablist.scope')}>
-        {scopeTabs.map(([key, label]) => (
-          <button
-            key={key}
-            id={tabId('scope', key)}
-            type="button"
-            role="tab"
-            aria-selected={scope === key}
-            aria-controls={PANEL_BODY_ID}
-            tabIndex={scope === key ? 0 : -1}
-            className={'dshrm-tab' + (scope === key ? ' on' : '')}
-            onClick={() => selectScope(key)}
-            onKeyDown={onTabKey(scopeTabs.map(([tabKey]) => tabKey), scope, selectScope)}
-          >{label}</button>
-        ))}
+          <div className="dshrm-tabline">
+          <div className="dshrm-tabs dshrm-tabs-seg" role="tablist" aria-label={t('tablist.scope')}>
+          {scopeTabs.map(([key, label]) => (
+            <button
+              key={key}
+              id={tabId('scope', key)}
+              type="button"
+              role="tab"
+              aria-selected={scope === key}
+              aria-controls={PANEL_BODY_ID}
+              tabIndex={scope === key ? 0 : -1}
+              className={'dshrm-tab' + (scope === key ? ' on' : '')}
+              onClick={() => selectScope(key)}
+              onKeyDown={onTabKey(scopeTabs.map(([tabKey]) => tabKey), scope, selectScope)}
+            >{label}</button>
+          ))}
+          </div>
+        {/* The wizard's door sits with the tier it writes into, not on the title
+            line. It was reported as hard to find up there (2026-12-04), and a
+            form that writes into one tier belongs beside the tab that picks the
+            tier. Same null check the wizard itself uses, so the door and the
+            room cannot disagree. */}
+        {wizard === null
+          ? null
+          : (
+            <button type="button" className="dshrm-btn dshrm-newrule" aria-expanded={wizardOpen} onClick={() => setWizardOpen((open) => !open)}>
+              {wizardOpen ? t('wizard.close') : t('wizard.open')}
+            </button>
+          )}
         </div>
       </div>
       <div className="dshrm-tabgroup">
@@ -2104,7 +2129,7 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     search: 'Search rules by name or description',
     tokens: '≈{n} tokens',
     empty: 'No rules found for this workspace.',
-    subtitle: 'Rules from 22 conventions on disk (CodeBuddy, Cursor, Claude Code, Trae, Qoder and more) — always-on, on demand, or disabled. Read-only: this panel only writes its own settings.',
+    subtitle: 'Rules from 22 conventions on disk (CodeBuddy, Cursor, Claude Code, Trae, Qoder and more) — always-on, on demand, or disabled. Read-only: no existing rule file is ever rewritten, and the wizard only ever adds a new one.',
     'stat.total': 'rules',
     'stat.enabled': 'active',
     'stat.disabled': 'disabled',
@@ -2217,12 +2242,13 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'entry.settings': 'Settings',
     'entry.sidebar': 'Sidebar',
     'entry.both': 'Both places',
-    // The new-rule wizard. The form composes and copies; it never writes a
-    // file, so nothing here says "save".
+    // The new-rule wizard. The form composes, previews and copies; the batch
+    // below it asks the host to create the files, and the host's own module is
+    // the only thing that ever opens one.
     'wizard.open': 'New rule',
     'wizard.close': 'Close',
     'wizard.title': 'New rule',
-    'wizard.intro': 'Compose a rule here and copy it into place yourself: this panel never writes a rule file. Every destination below was resolved by the host, from the same table the scan uses.',
+    'wizard.intro': 'Compose a rule here. Every destination below was resolved by the host, from the same table the scan uses. Create writes those new files and refuses a path that already exists; the copy buttons are there when you would rather place the text yourself.',
     'wizard.source': 'Convention',
     'wizard.scope': 'Scope',
     'wizard.state': 'State',
@@ -2282,7 +2308,7 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     search: '按名称或描述搜索规则',
     tokens: '≈{n} token',
     empty: '当前工作区没有规则。',
-    subtitle: '汇集磁盘上 22 种约定的规则（CodeBuddy、Cursor、Claude Code、Trae、Qoder 等），支持全文常驻 / 按需加载 / 停用。只读：本面板只写自己的设置。',
+    subtitle: '汇集磁盘上 22 种约定的规则（CodeBuddy、Cursor、Claude Code、Trae、Qoder 等），支持全文常驻 / 按需加载 / 停用。只读：绝不改写已有规则文件，向导只新增。',
     'stat.total': '条规则',
     'stat.enabled': '生效中',
     // Matches the panel's other states: a diagnostic is a hint about a file,
@@ -2390,7 +2416,7 @@ export const TEXT: Record<'en' | 'zh', Record<string, string>> = {
     'wizard.open': '新建规则',
     'wizard.close': '关闭',
     'wizard.title': '新建规则',
-    'wizard.intro': '在这里起草规则，然后自己把内容复制进目标文件：本面板不会写任何规则文件。下面的每个落点都由宿主算好，和扫描用的是同一张表。',
+    'wizard.intro': '在这里起草规则。下面的每个落点都由宿主算好，和扫描用的是同一张表。按「新建」会建出这些新文件，已存在的路径一律拒绝；想自己放文本也可以用复制按钮。',
     'wizard.source': '约定',
     'wizard.scope': '作用域',
     'wizard.state': '档位',
