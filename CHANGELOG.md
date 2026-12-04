@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-04
+
+Patch release. Two defects a real host found, and one move in the panel.
+
+### Fixed
+
+- **Opening the wizard blanked the whole panel.** Reading a service off a Cordis context throws when that service is not declared in `inject`, and the probe that looks for the host's file-manager API read `ctx.remote` unguarded while rendering. The throw left the slot, and React unmounted the panel with it, so pressing **New rule** emptied the page. The probe now tries `ctx.get('remote')` first and the whole lookup lives inside the `try` that used to guard only the call. Reported from the desktop session that hit it.
+
+- **`/api/rules-manager/entry.json` answered 400.** The route was registered without a body mode, which the host reads as *streaming* and then builds a `GET` request with a body - rejected before it reached the plugin. The panel's startup probe treats a non-2xx answer as "keep every entry point", so the entry-location setting silently did nothing. `ENTRY_ROUTE` now declares `requestBody: 'buffered'` as `RULES_ROUTE` always did, `src/types.ts` states that field as required so `tsc` catches the next omission, and a route test asserts every registered route declares a body mode.
+
+### Changed
+
+- **The wizard's door moved to the scope row.** It sat on the title line beside the rescan button, where it was reported as hard to find; it now sits in the row that picks the tier and opens on the tier on screen - press it under *Global* and the form starts on the user tier. One door that follows the tab instead of two doors. The panel subtitle and the wizard's introduction now say the plugin never rewrites an existing rule file and does create the new one you ask for.
+
 ## [0.3.0] - 2026-12-03
 
 Third release, published to npm on 2026-12-03. The read-only promise keeps its letter and gains one verb: the plugin could read rule files and write `state.json`, and now it can also create a rule file - the one it composed with you, in a directory a convention you chose actually reads.
